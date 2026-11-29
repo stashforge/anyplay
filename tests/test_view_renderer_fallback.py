@@ -153,7 +153,7 @@ def test_default_dispatch_rebuilds_before_real_plain_command_input(monkeypatch, 
     def plain(*args, **kwargs):
         return original_plain(*args, **kwargs, input_fn=lambda prompt: "refresh", output_fn=output.append)
 
-    monkeypatch.setattr(picker, "borrow_terminal", no_terminal)
+    monkeypatch.setattr("media_cli.ui.screen_chrome.borrow_terminal", no_terminal)
     monkeypatch.setattr(plain_picker, "plain_pick", plain)
     spec = ViewSpec(
         "root",

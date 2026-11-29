@@ -79,8 +79,14 @@ def _run_view_session(flags, ui, session, *, picker=None, poster_manager=None, t
     backend = renderer.backend
     shared_chrome = picker is None and renderer.kind is RendererKind.TUI and not session.current.selection_policy.query_input
     if shared_chrome:
-        from ..state.theme import MINT_SCREEN_THEME
-        theme = MINT_SCREEN_THEME
+        from ..state.theme import APPLICATION_THEME, MINT_SCREEN_THEME
+        if theme is DEFAULT_THEME or theme is APPLICATION_THEME:
+            theme = MINT_SCREEN_THEME
+        else:
+            from dataclasses import replace
+            extensions = dict(MINT_SCREEN_THEME.extensions)
+            extensions.update(theme.extensions)
+            theme = replace(theme, extensions=tuple(extensions.items()))
     if poster_manager is None:
         from .display import _configured_loading_frame, cover_cache_dir, cover_read_cache_dirs
 
@@ -313,6 +319,21 @@ def _run_view_session(flags, ui, session, *, picker=None, poster_manager=None, t
             return render_row_text(content, columns=max(0, width), query=query, selected=selected, theme=theme)
 
         value_options = filter_value_options(rows, view.filter_schema) if view.filter_schema else {}
+        # Only field-aware views need these hooks. Do not send unsupported
+        # no-op keywords to legacy adapters; explicit modern screens need them too.
+        filter_hooks = dict(
+                highlight_query_fn=(lambda query: compile_filter(query, view.filter_schema).highlight)
+                    if view.filter_schema else None,
+                filter_error_fn=(lambda query: compile_filter(query, view.filter_schema).error)
+                    if view.filter_schema else None,
+                filter_accept_fn=(lambda query: accept_field_completion(query, view.filter_schema, value_options))
+                    if view.filter_schema else None,
+                filter_completion_fn=(lambda query: field_completion(query, view.filter_schema, value_options))
+                    if view.filter_schema else None,
+                filter_hint_fn=(lambda query: filter_hint(query, view.filter_schema, value_options))
+                    if view.filter_schema else None,
+                filter_placeholder=filter_placeholder(view.filter_schema) if view.filter_schema else None,
+        ) if view.filter_schema else {}
         try:
             result = renderer.pick(
                 flags, ui, prompt, options,
@@ -343,17 +364,7 @@ def _run_view_session(flags, ui, session, *, picker=None, poster_manager=None, t
                 action_labels=backend.action_labels(view, navigation_pending=session.navigation is not None),
                 navigation_prompt=StyledText((TextRun(sanitize_terminal_text(view.prompt), "prompt"),)),
                 navigation_tabs=NavigationTabs(tuple(view.tabs), active_tab_id) if active_tab is not None else None,
-                highlight_query_fn=(lambda query: compile_filter(query, view.filter_schema).highlight)
-                    if view.filter_schema else None,
-                filter_error_fn=(lambda query: compile_filter(query, view.filter_schema).error)
-                    if view.filter_schema else None,
-                filter_accept_fn=(lambda query: accept_field_completion(query, view.filter_schema, value_options))
-                    if view.filter_schema else None,
-                filter_completion_fn=(lambda query: field_completion(query, view.filter_schema, value_options))
-                    if view.filter_schema else None,
-                filter_hint_fn=(lambda query: filter_hint(query, view.filter_schema, value_options))
-                    if view.filter_schema else None,
-                filter_placeholder=filter_placeholder(view.filter_schema) if view.filter_schema else None,
+                **filter_hooks,
                 filter_fn=filter_rows,
                 adjust_fn=adjust if any(item.adjustable for item in rows) else None,
                 key_fn=key,

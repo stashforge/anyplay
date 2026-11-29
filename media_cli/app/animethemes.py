@@ -379,6 +379,7 @@ def _play_row(row: dict, cfg: dict, args: Any, *, collection=None):
                 is_binge=False,
                 aniskip_enabled=False,
             )
+        from ..state.config import configured_player
         options = {"fetch_callback": None, "total_eps": 1, "episode_index": 0, "next_episode": None}
         options.update(collection or {})
         return app_core.play_desktop(
@@ -390,6 +391,8 @@ def _play_row(row: dict, cfg: dict, args: Any, *, collection=None):
             osd_msg=title,
             aniskip_enabled=False,
             aniskip_auto=False,
+            player=getattr(args, "player", None) if not app_core.is_termux() else "mpv",
+            configured_player=configured_player(cfg) if not app_core.is_termux() else None,
             **options,
         )
     finally:

@@ -345,3 +345,30 @@ finish({'selected': result, 'lengths': lengths})
         assert result['selected'] == 0
         assert any(0 < length < 100 for length in result['lengths'])
         assert 0 in result['lengths']
+
+
+def test_real_terminal_anilist_results_respect_centering_and_padding(tmp_path):
+    import re
+    from test_ui_view_terminal import Terminal
+    script = """
+from media_cli.ui import viewport
+viewport.configured_padding = lambda: (1, 3, 1, 3)
+viewport.configured_max_width = lambda: 100
+from media_cli.app.anilist import _anilist_chrome
+from media_cli.ui.picker import tui_pick
+shows = [dict(name='Centered anime', _id='one')]
+result = tui_pick(flags, ui, 'AniList', ['Centered anime'],
+    chrome_fn=lambda: _anilist_chrome('Results', shows=shows),
+    help_dict={'?': 'Help'}, reverse_items=False)
+finish(result)
+"""
+    with Terminal(tmp_path, script, columns=140) as terminal:
+        terminal.send_after(b'Centered anime', b'\x1b')
+        assert terminal.result() == -2
+        chunks = re.split(rb'\x1b\[(\d+);(\d+)H', bytes(terminal.output))
+        positions = [(int(chunks[i]), int(chunks[i + 1]), chunks[i + 2])
+                     for i in range(1, len(chunks) - 2, 3)]
+        title_positions = [(row, col) for row, col, text in positions if b'Centered anime' in text]
+        assert title_positions
+        assert all(col == 21 for row, col in title_positions)
+        assert any(row == 2 and col == 21 and b'Anyplay' in text for row, col, text in positions)

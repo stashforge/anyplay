@@ -103,7 +103,7 @@ def end_stdout_guard() -> None:
 _canvas_active = False
 
 
-def _canvas_text(text: str) -> str:
+def prepare_terminal_output(text: str) -> str:
     """Keep TUI clears/resets on the canvas; never recolor restored shell output."""
     global _canvas_active
     enter, leave = '\033[?1049h', '\033[?1049l'
@@ -131,6 +131,6 @@ def write_terminal(text: str, *, flush: bool = True) -> None:
     if threading.current_thread() is not threading.main_thread():
         raise RuntimeError('Only the UI thread may draw to the terminal')
     stream = _guard.original if sys.stdout is _guard and _guard is not None else sys.stdout
-    stream.write(_canvas_text(text))
+    stream.write(prepare_terminal_output(text))
     if flush:
         stream.flush()

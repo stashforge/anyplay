@@ -53,3 +53,24 @@ def test_daemon_executor_map_streams_a_batch_larger_than_its_queue():
 
     with DaemonExecutor(max_workers=2, max_pending=2) as pool:
         assert list(pool.map(lambda value: value * 2, range(20))) == list(range(0, 40, 2))
+
+
+def test_interrupted_scope_cancels_queue_without_waiting_for_running_request():
+    from media_cli.core.workers import DaemonExecutor
+    started, release = threading.Event(), threading.Event()
+    def blocked():
+        started.set()
+        release.wait(2)
+    pool = DaemonExecutor(max_workers=1, max_pending=1)
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            with pool:
+                pool.submit(blocked)
+                assert started.wait(1)
+                queued = pool.submit(lambda: 'must not run')
+                raise KeyboardInterrupt
+        assert queued.cancelled()
+        assert not release.is_set()
+    finally:
+        release.set()
+        pool.shutdown()

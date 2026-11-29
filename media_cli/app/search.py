@@ -114,7 +114,7 @@ def prompt_search_home(flags, ui, args, cfg):
         entries = [(key, (dict(get_provider_registry().get(key, {}), name="AnimeThemes", type="music")
                           if key == "animethemes" else {"name": "AniList", "type": "tracker", "description": "Search anime and browse library lists.", "account_linked": bool(cfg.get("anilist_token"))}
                           if key == "anilist" else dict(get_provider_registry().get(key, {}), name=provider_display_name(key)))) for key in keys]
-        chosen = call_on_ui_thread(lambda: run_provider_selection(entries, provider, layout=cfg.get("tui_layout", "bottom")))
+        chosen = call_on_ui_thread(lambda: run_provider_selection(entries, provider, layout="top"))
         if chosen is None:
             labels = [({"animethemes": "AnimeThemes", "anilist": "AniList"}.get(key) or provider_display_name(key)) + (" ✓" if key == provider else "") for key in keys]
             chosen = tui_pick(flags, ui, "Select provider", labels)
@@ -283,14 +283,20 @@ def handle_history_state(
             message = f"{verb} {len(entries)} {noun}..."
 
         def _work(prepared):
+            from ..domain.episode_dates import needs_release_observations
             provider_entries = [entry for entry in prepared if (entry.get("show") or {}).get("_id")
-                                and not app_core.get_show_anilist_id(entry["show"])
+                                and (not app_core.get_show_anilist_id(entry["show"])
+                                     or needs_release_observations(entry["show"], entry.get("translation_type", "sub")))
                                 and (force or not history_domain.history_can_skip_finished_provider_refresh(entry["show"]))]
             provider_entries.sort(key=lambda entry: history_domain.history_entry_category(entry) != "Up to date")
             # Complete metadata enrichment before provider workers touch the same copies.
             changed = bool(app_core.refresh_history_anilist_airing_batch(prepared, force=force, persist=False))
 
             def refresh_provider(entry):
+                # The AniList batch may already have fetched this provider.
+                if (app_core.get_show_anilist_id(entry["show"])
+                        and not needs_release_observations(entry["show"], entry.get("translation_type", "sub"))):
+                    return False
                 before = deepcopy(entry)
                 began, cpu_began = time.perf_counter(), time.thread_time()
                 try:
@@ -332,7 +338,9 @@ def handle_history_state(
             return
 
         # AniList-backed titles are already handled by the AniList batch check
-        if app_core.get_show_anilist_id(show) and show.get("description") and show.get("genres"):
+        from ..domain.episode_dates import needs_release_observations
+        if (app_core.get_show_anilist_id(show) and show.get("description") and show.get("genres")
+                and not needs_release_observations(show, entry.get("translation_type", "sub"))):
             _refreshed_history_references.add(reference)
             return
 
@@ -663,7 +671,7 @@ def handle_search_state(
         get_error=get_error, provider_id=provider_id, provider_name=provider_name,
         query=ms.query_str, ttype=ttype, prompt=search_title, auto_single=ms.just_searched,
         restore_position=not ms.just_searched,
-        presentation={"layout": cfg.get("tui_layout", "bottom")},
+        presentation={"layout": "top"},
         badges=tuple(_session_badges(flags, args, search_context=True)), select=_on_select,
         information=lambda show: app_core.make_info_fn(lambda: [show], ui)(0),
     )

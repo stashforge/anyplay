@@ -1,3 +1,4 @@
+from health_fixtures import check_catalogue as fixture_check_catalogue
 """Details checking must not pass Senshi's placeholder or invent metadata."""
 import importlib.util
 import pytest
@@ -44,7 +45,7 @@ def test_field_checks_do_not_publish_raw_values_or_fetch_cover():
 def run(details,episodes=None):
     from media_cli.health import catalogue as c
     by_title={s['title']:s['mal_id'] for s in c.SENSHI_SAMPLES}
-    return c.check_catalogue('senshi',c.SENSHI_SAMPLES,seed=42,
+    return fixture_check_catalogue('fixture',c.SENSHI_SAMPLES,seed=42,
         query=lambda pid,t:{'status':'ok','results':[{'malId':by_title[t]}]},
         episode_query=episodes,details_query=details)
 
@@ -89,8 +90,8 @@ def test_worker_calls_adapter_without_external_enrichment_or_raw_payload(monkeyp
     from media_cli.health import search_worker
     from media_cli import providers
     instance=SimpleNamespace(get_title=Mock(return_value={'name':'MAL ID: 1535','url':'https://example.com/?token=PRIVATE'}))
-    monkeypatch.setattr(providers,'PROVIDER_FACTORIES',{'senshi':lambda:instance})
-    monkeypatch.setattr(search_worker.sys,'stdin',io.StringIO(json.dumps({'provider':'senshi','operation':'details','value':1535})))
+    monkeypatch.setattr(providers,'PROVIDER_FACTORIES',{'anipm':lambda:instance})
+    monkeypatch.setattr(search_worker.sys,'stdin',io.StringIO(json.dumps({'provider':'anipm','operation':'details','value':{'mal_id':1535,'title_id':'1535'}})))
     assert search_worker.main()==0
     output=capsys.readouterr().out
     assert 'PRIVATE' not in output and 'example.com' not in output

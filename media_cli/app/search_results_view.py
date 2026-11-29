@@ -31,7 +31,7 @@ def _torrent_filter_values(show):
     return filter_values(show)
 
 
-def _result_item(show: dict[str, Any], provider_id: str, ttype: str) -> ViewItem:
+def _result_item(show: dict[str, Any], provider_id: str, ttype: str, cache=None) -> ViewItem:
     identity = show.get("_id") if show.get("_id") is not None else show.get("id")
     if identity is None or not str(identity).strip():
         raise ValueError("Search result requires provider identity")
@@ -39,16 +39,26 @@ def _result_item(show: dict[str, Any], provider_id: str, ttype: str) -> ViewItem
     title = get_show_display_title(show)
     # Keep the existing header's primary title and genre fallback decisions.
     url = PosterManager._get_cover_url(show)
-    return ViewItem(
+    details = build_show_detail_lines(show, ttype, primary=show.get("name") or title)
+    information = sanitize_terminal_text(show.get("description") or "")
+    values = _torrent_filter_values(show) if provider_id == "torrent" else tuple(title_filter_values(show).items())
+    signature = (id(show), title, url, details, information, values)
+    previous = cache.get(item_id) if cache is not None else None
+    if previous is not None and previous[0] == signature:
+        return previous[1]
+    item = ViewItem(
         item_id,
         title,
         kind="submenu",
-        details=build_show_detail_lines(show, ttype, primary=show.get("name") or title),
+        details=details,
         image=ImageSpec(item_id, "available", url) if url else ImageSpec(item_id, "unavailable"),
-        info=sanitize_terminal_text(show.get("description") or ""),
+        info=information,
         reference=show,
-        filter_values=_torrent_filter_values(show) if provider_id == "torrent" else tuple(title_filter_values(show).items()),
+        filter_values=values,
     )
+    if cache is not None:
+        cache[item_id] = (signature, item)
+    return item
 
 
 def build_search_results_view(
@@ -64,9 +74,18 @@ def build_search_results_view(
     message: str = "",
     error: str = "",
     badges: tuple[str, ...] = (),
+    item_cache=None,
 ) -> ViewSpec:
     """No fetching or rendering: callers retain ownership of prepared records."""
-    items = tuple(_result_item(show, provider_id, ttype) for show in shows)
+    if provider_id not in {"torrent", "animethemes"}:
+        from ..domain.franchise import group_franchise_results
+        shows = group_franchise_results(shows)
+    items = tuple(_result_item(show, provider_id, ttype, item_cache) for show in shows)
+    if item_cache is not None:
+        present = {item.id for item in items}
+        for key in tuple(item_cache):
+            if key not in present:
+                del item_cache[key]
     clean_query = sanitize_terminal_text(query)
     provider_name = sanitize_terminal_text(provider_name)
     state: ViewState = "failed" if error else "loading" if loading else "ready" if items else "empty"

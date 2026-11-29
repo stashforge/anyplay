@@ -47,7 +47,7 @@ def test_tui_renders_roles_and_filters_styled_labels(tmp_path):
         output = terminal.until(b"ready to play")
         assert b"\x1b[38;5;93m" in output
         assert b"\x1b[38;5;94m" in output
-        os.write(terminal.master, b"ep12\r")
+        os.write(terminal.master, b"/ep12\r")
         result = terminal.result()
         assert result == {"selected": "one", "query": "ep12"}
 

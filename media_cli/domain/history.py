@@ -507,7 +507,28 @@ def refresh_history_entry_provider_catalog(entry, *, enrich=True):
         return _refresh_history_entry_provider_catalog(entry, enrich=enrich)
 
 
+_METADATA_CHANGE_FIELDS = (
+    "name", "englishName", "romajiName", "nativeName", "altNames", "preferredAltName", "description", "genres",
+    "status", "_anilist_status", "type", "format", "episodeCount", "availableEpisodes",
+    "thumbnail", "banner", "season", "airedStart", "airedEnd", "durationMinutes", "studios", "sourceMaterial", "score", "_anilist_score",
+    "_episode_release_observations",
+)
+
+
 def _refresh_history_entry_provider_catalog(entry, *, enrich=True):
+    from copy import deepcopy
+    show = entry.get("show") or {}
+    before = deepcopy({key: show.get(key) for key in _METADATA_CHANGE_FIELDS})
+    result = _refresh_history_entry_provider_catalog_impl(entry, enrich=enrich)
+    show = entry.get("show") or {}
+    after = {key: show.get(key) for key in _METADATA_CHANGE_FIELDS}
+    if before != after:
+        show["_metadata_updated_at"] = int(time.time())
+        return True
+    return result
+
+
+def _refresh_history_entry_provider_catalog_impl(entry, *, enrich=True):
     import time
     from contextlib import contextmanager, nullcontext
 
@@ -601,21 +622,15 @@ def _refresh_history_entry_provider_catalog(entry, *, enrich=True):
         if catalog and catalog.get("state") == "loaded":
             if isinstance(prov_show, dict):
                 apply_provider_metadata_to_history_show(show, prov_show)
-            old_avail = (show.get("availableEpisodes") or {}).get(ttype)
             episode_ids = catalog.get("ids", [])
             labels = catalog.get("labels", {})
             from .episodes import highest_episode_number
             new_avail = highest_episode_number(episode_ids, labels)
-            current_ids = show.get("_episode_ids") or []
-            if old_avail != new_avail or show.get("_episode_ids_ttype") != ttype or current_ids != episode_ids:
-                update_available_count_from_episode_ids(
-                    show,
-                    ttype,
-                    episode_ids,
-                    catalog.get("detail"),
-                    labels,
-                )
-                changed = True
+            changed = update_available_count_from_episode_ids(
+                show, ttype, episode_ids, catalog.get("detail"), labels,
+                episodes_map=(catalog.get("episodes_map_by_ttype") or {}).get(ttype, catalog.get("episodes_map") or {}),
+                by_number=(catalog.get("by_number_by_ttype") or {}).get(ttype, catalog.get("by_number") or {}),
+            ) or changed
             if notification_previous is not None:
                 try:
                     if float(new_avail) > float(notification_previous):

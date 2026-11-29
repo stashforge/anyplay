@@ -7,7 +7,7 @@ from test_ui_view_terminal import Terminal, row_writes
 
 
 @pytest.mark.parametrize("image,has_slot", [
-    ("None", False), ("ImageSpec('cover', 'unavailable')", False), ("ImageSpec('cover', 'failed')", False),
+    ("None", False), ("ImageSpec('cover', 'unavailable')", True), ("ImageSpec('cover', 'failed')", True),
     ("ImageSpec('cover', 'resolving')", True),
     ("ImageSpec('cover', 'available', 'https://images.test/cover.png')", True),
 ])
@@ -26,7 +26,7 @@ finish(dict(done=True))
     with Terminal(tmp_path, source) as terminal:
         terminal.until(b"FOOTER-MARKER")
         rows = {row: text for row, text in row_writes(bytes(terminal.output)) if "Row " in text}
-        assert min(rows) == (10 if has_slot else 1)
-        assert len(rows) == (21 if has_slot else 30)
+        assert min(rows) == 5
+        assert len(rows) == (22 if has_slot else 23)
         os.write(terminal.master, b"\x1b")
         assert terminal.result() == {"done": True}

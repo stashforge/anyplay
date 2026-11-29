@@ -443,11 +443,12 @@ def _paint_footer_loading(snapshot, fd, spinner_style):
         w, h = size.columns, size.lines
     except OSError:
         w, h = 80, 24
-    os.write(fd, (
+    from .terminal_output import write_terminal
+    write_terminal(
         f"\033[{h};1H\033[2K"
         f"{_loading_line(snapshot.message, w, spinner_style)}"
         "\033[?25l"
-    ).encode())
+    )
     from .picker import invalidate_screen_row
     invalidate_screen_row(h)
     return h

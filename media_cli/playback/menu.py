@@ -19,6 +19,9 @@ def run_playback_menu(player, labels, title, *, picker, clock=time.monotonic):
 
     def should_exit():
         nonlocal ended, incoming
+        poll_end = getattr(player, "poll_playback_end", None)
+        if callable(poll_end) and poll_end():
+            ended = True
         if player.process is None or player.process.poll() is not None:
             ended = True
             player.props["_menu_end_reason"] = "quit"

@@ -151,6 +151,8 @@ def update_available_count_from_episode_ids(
         if "_episodes_map_by_ttype" not in show or not isinstance(show["_episodes_map_by_ttype"], dict):
             show["_episodes_map_by_ttype"] = {}
         show["_episodes_map_by_ttype"][ttype] = episodes_map
+        from ..domain.episode_dates import cache_release_observations
+        changed = cache_release_observations(show, ttype, episodes_map) or changed
     if by_number is not None:
         show["_episodes_by_number"] = by_number
         if "_episodes_by_number_by_ttype" not in show or not isinstance(show["_episodes_by_number_by_ttype"], dict):
@@ -282,6 +284,13 @@ def commit_episode_selection(show: dict, result: PreparedEpisodeSelection) -> No
         show.pop("_episode_catalog_error", None)
     elif snapshot.get("_episode_catalog_state") == "unavailable" and "_episode_ids" not in snapshot:
         show.pop("_episode_ids", None)
+    # Release samples carry identity plus translation buckets, not flat maps.
+    observations = snapshot.get("_episode_release_observations")
+    if observations is not None:
+        from ..domain.episode_dates import cache_release_observations
+        selected = (observations.get('by_ttype') or {}).get(ttype)
+        if selected is not None:
+            cache_release_observations(show, ttype, {str(index): entry for index, entry in enumerate(selected)})
     for key in (
         "availableEpisodes", "_episode_ids_by_ttype",
         "_episodes_map_by_ttype", "_episodes_by_number_by_ttype",

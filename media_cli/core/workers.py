@@ -93,7 +93,8 @@ class DaemonExecutor:
     def __exit__(
         self, kind: type[BaseException] | None, value: BaseException | None, traceback: TracebackType | None
     ) -> None:
-        self.shutdown()
+        # Interrupts/errors abandon pending I/O; only successful scopes join.
+        self.shutdown(wait=kind is None, cancel_futures=kind is not None)
 
     def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
         with self._lock:

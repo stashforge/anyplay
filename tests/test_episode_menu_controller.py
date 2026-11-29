@@ -122,8 +122,8 @@ result = run_details_menu(flags, ui, read_view=read, switch_translation=lambda: 
 finish(dict(kind=result.kind, selected=result.action_id, calls=calls, query=ui.active_picker_query))
 """
     with Terminal(tmp_path, script) as terminal:
-        terminal.until(b"Select episode")
-        os.write(terminal.master, b"Episode 1\x12")
+        terminal.until(b"Episodes")
+        os.write(terminal.master, b"/Episode 1\x12")
         terminal.until(b"Flipped one")
         os.write(terminal.master, b"\r")
         assert terminal.result() == {"kind": "selected", "selected": "one", "calls": ["one"], "query": "Episode 1"}

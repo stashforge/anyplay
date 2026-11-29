@@ -1,3 +1,4 @@
+from health_fixtures import check_catalogue as fixture_check_catalogue
 """First live checkpoint: bounded Senshi catalogue evidence, no playback claim."""
 
 from datetime import datetime, timezone
@@ -15,8 +16,8 @@ def catalogue():
 
 
 def test_parser_accepts_first_live_provider_only():
-    args, _ = parse_cli_args(['health', 'senshi', '--plain'])
-    assert args.health_action == 'senshi'
+    args, _ = parse_cli_args(['health', 'anipm', '--plain'])
+    assert args.health_action == 'anipm'
 
 
 def test_built_in_samples_cover_all_age_groups():
@@ -31,7 +32,7 @@ def test_built_in_samples_cover_all_age_groups():
 def run(query):
     module = catalogue()
     samples = module.SENSHI_SAMPLES[:3]
-    return module.check_catalogue('senshi', samples, query=query)
+    return fixture_check_catalogue('fixture', samples, query=query)
 
 
 def test_exact_mal_matches_record_stages_but_not_playback_health():
@@ -101,7 +102,7 @@ def test_isolated_search_uses_hard_timeout_without_shell(monkeypatch):
         calls.append((args, kwargs))
         raise module.subprocess.TimeoutExpired(args[0], module.SEARCH_TIMEOUT)
     monkeypatch.setattr(module, '_run_extraction_worker', timed_out)
-    outcome = module.search_isolated('senshi', 'Naruto')
+    outcome = module.search_isolated('anipm', 'Naruto')
     assert outcome['status'] == 'timeout'
     assert calls[0][1]['timeout'] == 12
     assert not calls[0][1].get('shell', False)
@@ -117,6 +118,6 @@ def test_cli_saves_cancelled_check_without_opening_pager(monkeypatch, tmp_path, 
     monkeypatch.setattr(module, 'check_catalogue', cancelled)
     monkeypatch.setattr(health_reports, 'reports_directory', lambda: tmp_path)
     monkeypatch.setattr(health, 'show_report', lambda *args, **kwargs: pytest.fail('Cancellation must return to shell'))
-    assert health.handle_health_command('senshi') == 130
+    assert health.handle_health_command('anipm') == 130
     assert health_reports.list_saved_reports(tmp_path)[0][0].status == 'cancelled'
     assert 'Check cancelled' in capsys.readouterr().out

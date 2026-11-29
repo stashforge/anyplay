@@ -478,7 +478,7 @@ def handle_downloads_state(flags, ui, ms, cfg, args, ttype, resolveTracking):
             help_dict=picker_help("Open details", "Quit", "Quit", delete_label="Delete title"),
             live_fn=_live_folders, tick_fn=lambda: scan_future is not None,
             item_key_fn=lambda index: valid_titles[index][0],
-            screen_presentation={"layout": cfg.get("tui_layout", "bottom"), "context": download_dir, "status_fn": _library_status, "rows_fn": _library_rows, "info_fn": _library_info, "filter_schema": LIBRARY_FIELDS},
+            screen_presentation={"layout": "top", "context": download_dir, "status_fn": _library_status, "rows_fn": _library_rows, "info_fn": _library_info, "filter_schema": LIBRARY_FIELDS},
         )
     finally:
         if executor is not None:

@@ -284,3 +284,24 @@ def test_manual_recovery_sets_mark_but_preserves_acknowledgement():
     observe_release({}, row, send=lambda *a: True, recover=True)
     history_entry_category(row)
     assert not row['has_new_release']
+
+
+def test_finished_empty_catalogue_repair_is_not_a_release():
+    row = entry(12, progress=0)
+    row['show'].update(status='FINISHED', airedStart={'year': 2018},
+                       _release_notification={'previous': 0, 'available': 12, 'translation': 'sub'})
+    state = {'releases': {'anipm:x:sub': 0}}
+    sent = []
+    observe_release(state, row, send=lambda *a: (sent.append(a) or True))
+    assert not sent
+    assert state['releases']['anipm:x:sub'] == 12
+    assert not state['pending_releases']
+
+
+def test_finished_final_episode_growth_can_still_notify():
+    row = entry(12, progress=11)
+    row['show']['status'] = 'FINISHED'
+    state = {'releases': {'anipm:x:sub': 11}}
+    sent = []
+    observe_release(state, row, send=lambda *a: (sent.append(a) or True))
+    assert len(sent) == 1

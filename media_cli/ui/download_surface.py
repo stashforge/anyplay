@@ -54,6 +54,7 @@ class DownloadSurface:
             "ENTER": 10,
             "TAB": 9,
             "BTAB": curses.KEY_BTAB,
+            "SHIFT_TAB": curses.KEY_BTAB,
             "UP": curses.KEY_UP,
             "DOWN": curses.KEY_DOWN,
             "LEFT": curses.KEY_LEFT,

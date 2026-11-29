@@ -18,8 +18,11 @@ class ListSelection:
         return [i for i, (key, meta) in enumerate(self.entries)
                 if fuzzy_match(self.query, f"{meta.get('name', key)} {meta.get('hint', '')}") is not None]
 
+    def selectable(self):
+        return [i for i in self.visible() if not self.entries[i][1].get("disabled", False)]
+
     def key(self, key):
-        if key in ("CTRL_C", "EOF", ""):
+        if key in ("CTRL_C", "EOF", "") or (key in ("q", "Q") and not self.filtering):
             return -2
         if key == "ESC":
             if self.filtering:
@@ -31,7 +34,7 @@ class ListSelection:
         elif key in ("LEFT", "RIGHT") and self.filtering:
             self.cursor = max(0, min(len(self.query), self.cursor + (-1 if key == "LEFT" else 1)))
         elif key in ("UP", "DOWN", "HOME", "END") and not (self.filtering and key in ("HOME", "END")):
-            visible = self.visible()
+            visible = self.selectable()
             if visible:
                 pos = visible.index(self.selected) if self.selected in visible else 0
                 if key in ("HOME", "END"):
@@ -40,7 +43,7 @@ class ListSelection:
                     pos = (pos + (-1 if key == "UP" else 1)) % len(visible)
                 self.selected = visible[pos]
         elif key == "ENTER":
-            if self.selected in self.visible():
+            if self.selected in self.selectable():
                 return self.selected
         elif self.filtering:
             if key == "CTRL_U":
@@ -55,7 +58,7 @@ class ListSelection:
             elif len(key) == 1 and key.isprintable():
                 self.query = self.query[:self.cursor] + key + self.query[self.cursor:]
                 self.cursor += 1
-            visible = self.visible()
+            visible = self.selectable()
             if visible and self.selected not in visible:
                 self.selected = visible[0]
         return None

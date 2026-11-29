@@ -19,7 +19,7 @@ def fullscreen_control(player, identity):
 
     return toggle_setting(
         identity, "Fullscreen", value, changed,
-        off_label="mpv config" if override is None and not value else "Off",
-        on_label="mpv config" if override is None and value else "On",
-        hint="desktop mpv; session only",
+        off_label="Player config" if override is None and not value else "Off",
+        on_label="Player config" if override is None and value else "On",
+        hint="desktop player; session only",
     )

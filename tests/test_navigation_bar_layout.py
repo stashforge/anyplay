@@ -127,4 +127,5 @@ def test_download_manager_uses_shared_width_reference():
     from media_cli.ui.layout import MIN_TUI_COLUMNS
 
     assert MIN_TUI_COLUMNS == 32
-    assert download_manager.MIN_TUI_COLUMNS == MIN_TUI_COLUMNS
+    from media_cli.ui import layout
+    assert layout.MIN_TUI_COLUMNS == MIN_TUI_COLUMNS

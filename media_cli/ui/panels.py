@@ -11,7 +11,6 @@ Picker screens draw the divider below this header section.
 
 from __future__ import annotations
 
-import os
 from .viewport import content_size as _content_size
 from typing import Any, Callable
 
@@ -19,14 +18,12 @@ from ..core.terminal import (
     sanitize_terminal_text,
     truncate_display,
 )
-from ..domain.metadata import format_info_metadata_parts
 from ..domain.titles import get_display_titles, get_show_display_title
 from ..state.preferences import get_active_feedback
 from ..state.theme import APPLICATION_THEME
 from .detail_panel import render_detail_lines
 from .display import _poster_footer_line
 from .footer import Footer, FooterInput, FooterStatus, StatusKind, legacy_status, render_footer
-from .styled_text import StyledText, TextRun
 
 # Header section colors.
 C_TITLE = "[1;97m"         # Bold White
@@ -78,7 +75,8 @@ def render_header_card(
             alt = genres.strip().replace(", ", " • ")
 
     # Metadata line.
-    metadata_parts = format_info_metadata_parts(
+    from .responsive_metadata import header_metadata
+    metadata_parts = header_metadata(
         show,
         ttype,
         override_ep_str=override_ep_str,
@@ -88,7 +86,7 @@ def render_header_card(
     line1, line2, line3 = render_detail_lines(
         primary=title,
         secondary=alt or "No alternative title",
-        details=StyledText(tuple(TextRun(text, role) for text, role in metadata_parts)),
+        details=metadata_parts,
         width=width,
         theme=APPLICATION_THEME,
     )

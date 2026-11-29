@@ -21,8 +21,8 @@ DEFAULT_CONFIG = {
     "anilist_sort": "recent",
     "anilist_sort_reverse": False,
     "spinner": "braille",
-    "tui_layout": "bottom",
     "theme": "mint",
+    "selection_style": "arrow",
     "padding": "",
     "max_width": 120,
     "search_image": True,
@@ -57,11 +57,14 @@ CONFIG_MINIMUMS = {
     'torrent_min_seeders': 0, 'torrent_hydrate_top': 0,
     'log_max_bytes': 1, 'log_backup_count': 0, 'max_width': 0,
 }
+RETIRED_CONFIG_KEYS = frozenset({"tui_layout"})
+
+
 CONFIG_CHOICES = {
     'translation_type': ('sub', 'dub'),
     'anilist_sort': ('recent', 'anilist', 'title', 'progress'),
     'spinner': ('braille', 'dots', 'line', 'pulse'),
-    'tui_layout': ('bottom', 'top'), 'theme': THEME_NAMES,
+    'theme': THEME_NAMES,
     'info_cover_shape': ('portrait', 'square'),
     'title_language': ('romaji', 'english', 'native'),
     'player': ('mpv', 'rex', 'mpvrx', 'mpvrex', 'vlc', 'next'),
@@ -73,6 +76,8 @@ def normalize_config(config):
     """Resolve known settings once; preserve extension keys and arbitrary paths."""
     import math
     result = dict(config) if isinstance(config, dict) else {}
+    for key in RETIRED_CONFIG_KEYS:
+        result.pop(key, None)
     for key, default in DEFAULT_CONFIG.items():
         value = result.get(key)
         if value is None or (isinstance(value, str) and not value.strip()):
@@ -104,6 +109,9 @@ def normalize_config(config):
                 value = default
         elif key == 'spinner' and isinstance(value, (list, tuple)):
             value = list(value) if value and all(isinstance(frame, str) and frame.strip() for frame in value) else default
+        elif key == 'selection_style':
+            from ..ui.selection_style import normalize_style
+            value = normalize_style(value)
         elif key in CONFIG_CHOICES:
             value = str(value).strip().casefold()
             if value not in CONFIG_CHOICES[key]:
@@ -142,6 +150,10 @@ def migrate_config_keys(config):
     if not isinstance(config, dict):
         return False
     changed = False
+    for key in RETIRED_CONFIG_KEYS:
+        if key in config:
+            del config[key]
+            changed = True
     for old_key, new_key in LEGACY_CONFIG_KEY_MAP.items():
         if old_key in config:
             if new_key not in config:
@@ -264,13 +276,14 @@ def serialize_conf(config: dict) -> str:
         f"spinner = {config.get('spinner', 'braille')}",
         "# Color preset: mint, lavender, ember, midnight or hearth. ANYPLAY_THEME overrides this for one launch.",
         f"theme = {config.get('theme', 'mint')}",
+        "# Selection: arrow, arrow-accent, bar, bar-accent, solid, fade, or fade-#RRGGBB (fallback endpoint).",
+        f"selection_style = {config.get('selection_style', 'arrow')}",
         "# Terminal cells: all | vertical horizontal | top horizontal bottom | top right bottom left.",
         "# Empty uses theme padding; 0 disables it. Small terminals reduce padding automatically.",
         f"padding = {config.get('padding', '')}",
         "# Center the TUI at this maximum column width (minimum 40); 0 uses all available width.",
         f"max_width = {config.get('max_width', 120)}",
         "# New list screens result placement: bottom or top.",
-        f"tui_layout = {config.get('tui_layout', 'bottom')}",
         "# Optional local image above ANYPLAY; empty path uses the data-folder search-image.png.",
         f"search_image = {'true' if _is_truthy(config.get('search_image'), True) else 'false'}",
         f"search_image_path = {config.get('search_image_path', '')}",
@@ -294,12 +307,12 @@ def serialize_conf(config: dict) -> str:
         "torrent_hydrate_top", "torrent_prefer_size", "torrent_allow_unknown_seeders",
         "auto_download_next", "auto_delete_watched", "auto_delete_buffer",
         "binge", "sync", "anilist_token", "anilist_sort", "anilist_sort_reverse",
-        "cover", "details_cover", "spinner", "theme", "tui_layout", "editor", "aniskip", "auto_skip",
+        "cover", "details_cover", "spinner", "theme", "selection_style", "editor", "aniskip", "auto_skip",
         "search_image", "search_image_path", "search_image_size",
         "info_cover_shape",
         "log_max_bytes", "log_backup_count",
     }
-    extra_keys = [k for k in config.keys() if k not in known and not k.startswith("_")]
+    extra_keys = [k for k in config.keys() if k not in known and k not in RETIRED_CONFIG_KEYS and not k.startswith("_")]
     if extra_keys:
         lines.append("")
         lines.append("# Custom Options")
@@ -366,6 +379,30 @@ def save_config_file(path, config, disabled=False):
     return True
 
 
+class EffectiveConfig(dict):
+    """Effective settings retain whether the user explicitly selected a player."""
+    def __init__(self, values, *, player_explicit=False):
+        super().__init__(values)
+        self.player_explicit = player_explicit
+
+    def update(self, other=(), **kwargs):
+        if isinstance(other, EffectiveConfig):
+            self.player_explicit = other.player_explicit
+        else:
+            other = dict(other)
+            if "player" in other:
+                self.player_explicit = True
+        if "player" in kwargs:
+            self.player_explicit = True
+        super().update(other, **kwargs)
+
+
+def configured_player(config):
+    if getattr(config, "player_explicit", "player" in config):
+        return config.get("player")
+    return None
+
+
 def load_config_file(
     path,
     *,
@@ -376,7 +413,7 @@ def load_config_file(
     import re
     import shutil
 
-    defaults = dict(DEFAULT_CONFIG)
+    defaults = EffectiveConfig(DEFAULT_CONFIG)
     directory = os.path.dirname(path)
     legacy_json_path = os.path.join(directory, "config.json")
 
@@ -396,6 +433,7 @@ def load_config_file(
             else:
                 config = parse_conf_text(raw_text)
             changed = migrate_config_keys(config)
+            player_explicit = "player" in config
             normalized = normalize_config(config)
             changed = changed or normalized != config
             config = normalized
@@ -415,7 +453,7 @@ def load_config_file(
                     updated = merge_edits(raw_text, edited)
                     if updated != raw_text:
                         write_text(path, updated)
-            return config
+            return EffectiveConfig(config, player_explicit=player_explicit)
         except Exception as exc:
             if on_error:
                 on_error(exc)
@@ -435,6 +473,7 @@ def load_config_file(
             except Exception:
                 cleaned = re.sub(r",\s*([}\]])", r"\1", raw_text)
                 config = json.loads(cleaned)
+            player_explicit = "player" in config
             migrate_config_keys(config)
             config = normalize_config(config)
             if not disabled:
@@ -445,7 +484,7 @@ def load_config_file(
                     shutil.copy2(legacy_json_path, bak_path)
                 except Exception:
                     pass
-            return config
+            return EffectiveConfig(config, player_explicit=player_explicit)
         except Exception as exc:
             if on_error:
                 on_error(exc)

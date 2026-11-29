@@ -15,7 +15,7 @@ def test_size_clamping_and_render_reuse(tmp_path, monkeypatch, requested, expect
     def run(command, **kwargs):
         calls.append(command)
         return SimpleNamespace(stdout="IMAGE\n")
-    monkeypatch.setattr(search_image.subprocess, "run", run)
+    monkeypatch.setattr(search_image, "run_image_process", run)
     search_image._render.cache_clear()
     config = {"search_image_path": str(image), "search_image_size": requested}
     assert search_image.search_image_lines(config, 90, 42) == ("IMAGE",)
@@ -25,7 +25,7 @@ def test_size_clamping_and_render_reuse(tmp_path, monkeypatch, requested, expect
 
 
 def test_off_missing_and_small_screen_do_not_render(tmp_path, monkeypatch):
-    monkeypatch.setattr(search_image.subprocess, "run", lambda *a, **kw: pytest.fail("Unexpected renderer"))
+    monkeypatch.setattr(search_image, "run_image_process", lambda *a, **kw: pytest.fail("Unexpected renderer"))
     assert search_image.search_image_lines({"search_image": "off"}, 90, 42) == ()
     assert search_image.search_image_lines({"search_image_path": str(tmp_path / 'missing')}, 90, 42) == ()
     assert search_image.search_image_lines({}, 25, 20) == ()
@@ -46,7 +46,7 @@ def test_default_data_path_and_missing_chafa_are_safe(tmp_path, monkeypatch):
     monkeypatch.setenv('XDG_DATA_HOME', str(tmp_path))
     def missing(*args, **kwargs):
         raise FileNotFoundError('chafa')
-    monkeypatch.setattr(search_image.subprocess, 'run', missing)
+    monkeypatch.setattr(search_image, 'run_image_process', missing)
     search_image._render.cache_clear()
     assert search_image.search_image_lines({}, 90, 42) == ()
 
@@ -58,7 +58,7 @@ def test_native_image_is_preserved_and_centered_as_overlay(tmp_path, monkeypatch
     def run(command, **kwargs):
         assert '--format=symbols' not in command
         return SimpleNamespace(stdout=native)
-    monkeypatch.setattr(search_image.subprocess, 'run', run)
+    monkeypatch.setattr(search_image, 'run_image_process', run)
     search_image._render.cache_clear()
     rendered = search_image.search_image_lines({'search_image_path': str(image)}, 80, 40)
     assert rendered[0] == native and len(rendered) == 8
@@ -71,3 +71,27 @@ def test_native_image_is_preserved_and_centered_as_overlay(tmp_path, monkeypatch
     assert not strip_ansi(frame.lines[brand_row + 2]).strip()
     assert all(native not in line for line in frame.lines)
     assert all(display_width(line) < 80 for line in frame.lines)
+
+
+def test_background_image_conversion_never_blocks_search_render(monkeypatch, tmp_path):
+    from threading import Event
+    image = tmp_path / 'image.png'
+    image.write_bytes(b'fixture')
+    started, release = Event(), Event()
+    def slow(*args):
+        started.set()
+        assert release.wait(2)
+        return ('IMAGE',)
+    monkeypatch.setattr(search_image, '_render', slow)
+    search_image._render_async.cache_clear()
+    cfg = {'search_image_path': str(image)}
+    try:
+        assert search_image.search_image_lines(cfg, 90, 42, background=True) == ()
+        assert started.wait(1)
+        assert search_image.search_image_lines(cfg, 90, 42, background=True) == ()
+    finally:
+        release.set()
+    stat = image.stat()
+    future = search_image._render_async(str(image), stat.st_mtime_ns, stat.st_size, 15, 8)
+    assert future.result(timeout=2) == ('IMAGE',)
+    assert search_image.search_image_lines(cfg, 90, 42, background=True) == ('IMAGE',)

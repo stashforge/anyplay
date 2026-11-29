@@ -53,6 +53,7 @@ class Entry:
     meta: str = ""
     image: str = ""
     date: str = ""
+    date_iso: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,20 @@ def _parse_release_day(value: str) -> int | None:
         except ValueError:
             continue
     return None
+
+
+def _episode_date_iso(value: str) -> str | None:
+    """Normalize explicit ISO/English dates to a day; retain raw text separately."""
+    from datetime import date, datetime
+    text = clean_text(value)
+    if not text:
+        return None
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).date().isoformat()
+    except ValueError:
+        pass
+    ordinal = _parse_release_day(text)
+    return date.fromordinal(ordinal).isoformat() if ordinal is not None else None
 
 
 def attr_value(attrs: str, name: str) -> str:
@@ -205,8 +220,11 @@ def parse_series(base_url: str, page_html: str, valid_domains: list[str] = None,
             if title_node else link.get_text(" ", strip=True)
         )
         meta = clean_text(label_node.get_text(" ", strip=True) if label_node else "")
-        date_node = item.select_one(".epl-date, .ep-date, .date")
-        release_date = clean_text(date_node.get_text(" ", strip=True) if date_node else "")
+        date_node = item.select_one(".epl-date, .ep-date, .date, time")
+        time_node = item.select_one("time[datetime]")
+        machine_date = clean_text(time_node.get("datetime", "") if time_node else "")
+        release_date = clean_text(date_node.get_text(" ", strip=True) if date_node else "") or machine_date
+        date_iso = _episode_date_iso(machine_date) or _episode_date_iso(release_date)
         release_day = _parse_release_day(release_date)
 
         from media_cli.domain.episodes import clean_episode_identifier
@@ -261,7 +279,7 @@ def parse_series(base_url: str, page_html: str, valid_domains: list[str] = None,
 
         if title:
             seen.add(href)
-            items.append(Entry(title=title, url=href, meta=meta, image=image_url, date=release_date))
+            items.append(Entry(title=title, url=href, meta=meta, image=image_url, date=release_date, date_iso=date_iso))
             if ep_num is not None:
                 newest_seen_episode_num = max(newest_seen_episode_num or ep_num, ep_num)
             if release_day is not None:
@@ -704,6 +722,9 @@ class WordPressAnimeProvider:
                 url=entry.url,
                 translation_type="sub",
                 date=entry.date,
+                extra=({"date_kind": "posted", "date_iso": entry.date_iso,
+                        "date_precision": "day" if entry.date_iso else None}
+                       if entry.date or entry.date_iso else {}),
             ))
         return build_catalog(
             provider=self.id,

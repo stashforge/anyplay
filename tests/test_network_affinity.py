@@ -110,6 +110,7 @@ def test_bound_split_download_cannot_use_playlist_only_engine(monkeypatch, tmp_p
     try:
         worker._process_item(item)
         assert not called
-        assert 'ffmpeg is required' in item.error
+        assert 'cannot assemble this HLS playlist' in item.error
+        assert "'ffmpeg'" in item.error
     finally:
         worker.stop()

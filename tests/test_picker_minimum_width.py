@@ -32,7 +32,7 @@ def test_narrow_notice_blocks_actions_and_restores_filter_selection_and_marks(tm
         result = terminal.result()
         assert result["value"] == [12]
         assert result["state"] == {
-            "query": "match", "selected_index": 12, "scroll": 8, "marked_indices": [12],
+            "query": "match", "selected_index": 12, "scroll": 11, "marked_indices": [12],
             "query_cursor": 5, "cursor_activity": {"active_since": None},
         }
 
@@ -94,6 +94,9 @@ def test_guard_clears_native_cover_and_restores_it_after_resize(tmp_path):
     script = """
 from media_cli.ui import terminal_images
 flags.show_image = True
+from media_cli.ui import list_screen
+list_screen.poster_uses_native_protocol = lambda raw: bool(raw)
+list_screen.compact_cover = lambda raw: raw
 picker_module._poster_uses_native_protocol = lambda raw: True
 picker_module._poster_symbol_lines = lambda raw, height, width: [''] * height
 original_clear = terminal_images.clear_if_active
@@ -105,13 +108,13 @@ finish(picker_module.tui_pick(flags, ui, 'Pick', ['Title'],
     top_header_fn=lambda index: 'NATIVE_COVER',
     header='Primary\\nSecondary\\nDetails\\nFooter', return_on_quit=True))
 """
-    with Terminal(tmp_path, script, rows=24, columns=80) as terminal:
-        initial = terminal.until(b"\x1b[24;80H")
+    with Terminal(tmp_path, script, rows=26, columns=80) as terminal:
+        initial = terminal.until(b"\x1b[26;80H")
         assert b"NATIVE_COVER" in initial
-        narrow = terminal.resize(24, 31)
+        narrow = terminal.resize(26, 31)
         assert b"COVER_CLEARED" in narrow
         assert b"NATIVE_COVER" not in narrow
-        restored = terminal.resize(24, 80)
+        restored = terminal.resize(26, 80)
         assert b"NATIVE_COVER" in restored
         os.write(terminal.master, b"\x1b")
         assert terminal.result() == -2

@@ -1,3 +1,4 @@
+from health_fixtures import check_catalogue as fixture_check_catalogue
 """HTTP evidence is bounded access checking, not playback or subtitle scoring."""
 
 import importlib.util
@@ -110,14 +111,14 @@ def test_truncated_manifest_and_rate_limit_are_inconclusive():
 
 def test_extraction_only_option_remains_available():
     from media_cli.cli.args import parse_cli_args
-    args,_=parse_cli_args(['health','senshi','--verify','extraction'])
+    args,_=parse_cli_args(['health','anipm','--verify','extraction'])
     assert args.health_verify=='extraction'
 
 
 def http_run(outcome):
     from media_cli.health import catalogue
     by_title={s['title']:s['mal_id'] for s in catalogue.SENSHI_SAMPLES}
-    return catalogue.check_catalogue('senshi',catalogue.SENSHI_SAMPLES,seed=42,
+    return fixture_check_catalogue('fixture',catalogue.SENSHI_SAMPLES,seed=42,
         query=lambda pid,title:{'status':'ok','results':[{'malId':by_title[title]}]},
         episode_query=lambda *args:{'status':'ok','ids':['1']},
         source_query=lambda *args:{'status':'ok','sources':['Vidcloud']},
@@ -233,15 +234,15 @@ def test_worker_extracts_once_then_probes_without_publishing_urls(monkeypatch, c
     from media_cli import providers
     entry=stream(audio_url='https://s-1.bcdn1.se/audio.m3u8?token=PRIVATE')
     entry['streamUrl']+='?token=PRIVATE'
-    instance=SimpleNamespace(extract_discovered_source=Mock(return_value=[entry]))
-    monkeypatch.setattr(providers,'PROVIDER_FACTORIES',{'senshi':lambda:instance})
+    instance=SimpleNamespace(episode_sources=Mock(return_value={'episode': {'sourceUrls': [entry]}}))
+    monkeypatch.setattr(providers,'PROVIDER_FACTORIES',{'anipm':lambda:instance})
     seen=[]
-    monkeypatch.setattr(http_media,'probe_entries',lambda entries:seen.append(entries) or [{'track':'video','status':'passed','reason':'sample only'}])
-    monkeypatch.setattr(search_worker.sys,'stdin',io.StringIO(json.dumps({'provider':'senshi','operation':'http','value':{'mal_id':20,'episode':'1','source':'Vidcloud'}})))
+    monkeypatch.setattr(http_media,'probe_entries',lambda entries, **kwargs:seen.append(entries) or [{'track':'video','status':'passed','reason':'sample only'}])
+    monkeypatch.setattr(search_worker.sys,'stdin',io.StringIO(json.dumps({'provider':'anipm','operation':'resolve_http','value':{'title_id':'20','mal_id':20,'episode':'1','source':'Vidcloud'}})))
     assert search_worker.main()==0
     output=capsys.readouterr().out
     assert 'PRIVATE' not in output
-    assert instance.extract_discovered_source.call_count==1 and len(seen)==1
+    assert instance.episode_sources.call_count==1 and len(seen)==1
     assert json.loads(output)['media_checks'][0]['track']=='video'
 
 
@@ -254,7 +255,7 @@ def test_http_worker_uses_combined_budget(monkeypatch):
         seen.append(kwargs)
         return SimpleNamespace(returncode=0,stdout=json.dumps({'status':'ok','mirrors':[]}),stderr='')
     monkeypatch.setattr(catalogue,'_run_extraction_worker',worker)
-    catalogue.http_isolated('senshi',20,'1','Vidcloud')
+    catalogue.http_isolated('anipm',20,'1','Vidcloud')
     assert seen==[{'timeout':125}]
 
 

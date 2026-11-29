@@ -284,7 +284,9 @@ finish(application())
         terminal.until(b"Preparing screen")
         terminal.cursor = len(terminal.output)
         os.write(terminal.master, b"\x1b")
-        restored = terminal.until("be▏".encode())
+        restored = terminal.until(b"SOURCE FOOTER")
+        from media_cli.core.terminal import strip_ansi
+        assert "/be" in strip_ansi(restored.decode(errors="replace"))
         assert b"2/2" not in restored
         os.write(terminal.master, b"\x03")
         assert terminal.result() == ["QUIT", "be"]

@@ -31,7 +31,7 @@ from ..domain.metadata import (
     anilist_list_status_label,
     anime_status_label,
     format_next_airing,
-    format_years,
+    show_years,
 )
 from ..domain.metadata import (
     positive_int as _positive_int,
@@ -593,20 +593,8 @@ def render(
         if avail_str:
             meta_parts.append(avail_str)
 
-    def _ext_year(val):
-        if isinstance(val, dict):
-            return val.get("year")
-        if isinstance(val, str):
-            import re
-            m = re.search(r'\b(20\d{2}|19\d{2})\b', val)
-            return m.group(1) if m else val
-        return None
-
     if isinstance(show, dict):
-        status = show.get("_anilist_status") or show.get("status")
-        if any(term in str(show.get("status") or "").upper() for term in ("FINISHED", "COMPLETED", "ENDED")):
-            status = "FINISHED"
-        years = format_years(_ext_year(show.get("airedStart")), _ext_year(show.get("airedEnd")), status)
+        years = show_years(show)
         if years:
             meta_parts.append(years)
         score = show.get("score")

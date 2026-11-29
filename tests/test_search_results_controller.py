@@ -131,3 +131,41 @@ def test_completed_visible_cover_is_retained_only_for_same_item_and_url():
     control = controller(readers, ui=ui)
     send(control, "select", "anikoto:one")
     assert show["_poster_raw"] == "COVER"
+
+
+def test_refresh_reuses_unchanged_rows_and_invalidates_changed_metadata():
+    data, readers = source()
+    one, two = {'_id':'one', 'name':'One', 'score':7.2}, {'_id':'two', 'name':'Two'}
+    data.shows, data.done, data.loading = [one, two], True, ''
+    control = controller(readers)
+    first, second = control.session.current.items
+    publish(control)
+    assert control.session.current.items[0] is first
+    assert control.session.current.items[1] is second
+    one['_poster_raw'] = object()
+    publish(control)
+    assert control.session.current.items[0] is first
+    one['score'] = 9.1
+    publish(control)
+    changed = control.session.current.items[0]
+    assert changed is not first
+    assert control.session.current.items[1] is second
+    assert '9.1' in changed.details.metadata.text
+    one['genres'] = ['Magic']
+    one['thumbnail'] = 'https://images.test/new.jpg'
+    publish(control)
+    assert control.session.current.items[0] is not changed
+    assert control.session.current.items[0].image.url == 'https://images.test/new.jpg'
+
+
+def test_item_cache_rebinds_provider_record_and_prunes_removed_rows():
+    data, readers = source()
+    data.shows, data.done, data.loading = [{'_id':'one','name':'One'}, {'_id':'two','name':'Two'}], True, ''
+    control = controller(readers)
+    original = control.session.current.items[0]
+    replacement = {'_id':'one','name':'One'}
+    data.shows = [replacement]
+    publish(control)
+    assert control.session.current.items[0] is not original
+    assert control.session.current.items[0].reference is replacement
+    assert set(control._item_cache) == {'anikoto:one'}

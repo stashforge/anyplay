@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.12.0 — 2026-11-29
+
+### Added
+
+- Desktop VLC playback, with mpv preferred and VLC as the automatic fallback.
+- Watch-order browsing and terminal lookup by title, MAL ID or AniList ID.
+- Franchise grouping in search results using AniList and MAL metadata.
+- Provider episode dates and adaptive next-release estimates in title details and History.
+- Configurable arrow, bar, solid and fading selection styles, with shell value completion.
+
+### Fixed
+
+- History theme consistency, release indicators and completed-title notifications.
+- Search input, tab navigation, rapid scrolling and shared metadata presentation.
+- Cover ownership, image-process cleanup and cancellation of background work.
+- Provider metadata refresh handling and AnimeThemes navigation.
+
+### Changed
+
+- Standardized the top layout and responsive dates, duration and ratings.
+- Reconciled regression coverage with current provider, player and UI contracts.
+
 ## 0.11.0 — 2026-11-20
 
 ### Added

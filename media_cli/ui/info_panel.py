@@ -7,25 +7,22 @@ from typing import Any, Callable
 from ..domain.metadata import (
     format_available_episodes,
     format_info_metadata_line,
-    format_info_metadata_parts,
     format_progress,
-    format_years,
+    show_years,
     prepare_show_display_state,
 )
 from .panels import render_header_card
+from .responsive_metadata import header_metadata
+from ..domain.titles import get_show_display_title, get_display_titles
+from ..domain.metadata import genre_text
 
 
 def buildEpStr(show: dict, ttype: str) -> str:
-    return format_progress(show) or format_available_episodes(show, ttype)
+    return format_progress(show, ttype=ttype) or format_available_episodes(show, ttype)
 
 
 def buildYearStr(show: dict) -> str:
-    start_y = show.get("airedStart", {}).get("year") if show.get("airedStart") else None
-    end_y = show.get("airedEnd", {}).get("year") if show.get("airedEnd") else None
-    status = show.get("_anilist_status") or show.get("status")
-    if any(term in str(show.get("status") or "").upper() for term in ("FINISHED", "COMPLETED", "ENDED")):
-        status = "FINISHED"
-    return format_years(start_y, end_y, status)
+    return show_years(show)
 
 
 def buildInfoMetadataLine(
@@ -47,6 +44,12 @@ def buildInfoMetadataLine(
 _panel_cache: dict[tuple, list[str]] = {}
 
 
+def _header_identity(show, main_title):
+    title = main_title or get_show_display_title(show)
+    return (str(show.get("_provider") or show.get("provider") or ""), title,
+            get_display_titles(show, title) or genre_text(show))
+
+
 def invalidate_panel_cache() -> None:
     _panel_cache.clear()
 
@@ -66,6 +69,7 @@ def build_info_panel(
 
     cache_key = (
         str(show.get("_id") or id(show)),
+        _header_identity(show, main_title),
         ttype,
         w,
         override_ep_str,
@@ -77,7 +81,7 @@ def build_info_panel(
         show.get("_anilist_list"),
         show.get("_sync_enabled"),
         tuple(str(ep) for ep in show.get("watched_episodes", [])),
-        format_info_metadata_parts(show, ttype, override_ep_str=override_ep_str,
+        header_metadata(show, ttype, override_ep_str=override_ep_str,
                                    local_only=local_only, hide_anilist_status=hide_anilist_status),
     )
     cached = _panel_cache.get(cache_key)
@@ -94,6 +98,7 @@ def build_info_panel(
 
     cache_key_updated = (
         str(show.get("_id") or id(show)),
+        _header_identity(show, main_title),
         ttype,
         w,
         override_ep_str,
@@ -105,7 +110,7 @@ def build_info_panel(
         show.get("_anilist_list"),
         show.get("_sync_enabled"),
         tuple(str(ep) for ep in show.get("watched_episodes", [])),
-        format_info_metadata_parts(show, ttype, override_ep_str=override_ep_str,
+        header_metadata(show, ttype, override_ep_str=override_ep_str,
                                    local_only=local_only, hide_anilist_status=hide_anilist_status),
     )
     cached = _panel_cache.get(cache_key_updated)

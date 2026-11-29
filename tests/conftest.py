@@ -35,6 +35,10 @@ def isolate_test_state_and_config(monkeypatch):
         monkeypatch.setattr(paths, "DOWNLOADS_DB_PATH", os.path.join(test_state_dir, "downloads_db.json"))
         monkeypatch.setattr(paths, "LOG_DIR", os.path.join(test_state_dir, "logs"))
 
+        # CLI cleanup closes tool admission for its lifetime; each test owns a
+        # fresh application lifetime as well as fresh storage.
+        from media_cli.ui import image_process
+        monkeypatch.setattr(image_process, '_closing', False)
         storage.reset_caches()
         yield tmpdir
         storage.reset_caches()

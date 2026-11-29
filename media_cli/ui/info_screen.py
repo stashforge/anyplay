@@ -13,7 +13,6 @@ Press any key to return; arrow keys scroll when the content overflows.
 
 from __future__ import annotations
 
-import os
 from .viewport import content_size as _content_size, positioned_lines
 import re
 import sys
@@ -21,8 +20,9 @@ from copy import deepcopy
 from typing import TYPE_CHECKING
 
 from ..core.terminal import fit_terminal_line as _fit
-from ..domain.metadata import positive_int as _positive_int
+from ..domain.metadata import positive_int as _positive_int, resolved_media_status, genre_text, format_rating, format_next_airing
 from ..domain.titles import wrap_title as _wrap_title
+from ..state.theme import MINT_SCREEN_THEME
 from .terminal_runtime import borrow_terminal, terminal_application
 from .transition import PreparationCancelled
 
@@ -30,14 +30,18 @@ if TYPE_CHECKING:
     from ..context import UiState
     from .poster import PosterManager
 
-RESET  = "\033[0m"
-BOLD   = "\033[1m"
-DIM    = "\033[38;5;244m"
-LABEL  = "\033[1;38;2;190;180;235m"
-WHITE  = "\033[1;38;2;145;185;245m"
-MUTED  = "\033[38;2;170;180;195m"
-CYAN   = "\033[1;36m"
-HINT   = "\033[38;5;244m"
+def _style(role):
+    return MINT_SCREEN_THEME.prefix(MINT_SCREEN_THEME.resolve_style(role))
+
+
+RESET = "\033[0m"
+BOLD = "\033[1m"
+DIM = _style("muted")
+LABEL = _style("player.section")
+WHITE = _style("player.title")
+MUTED = _style("player.text")
+CYAN = _style("prompt")
+HINT = _style("muted")
 
 
 # ---------------------------------------------------------------------------
@@ -46,33 +50,13 @@ HINT   = "\033[38;5;244m"
 
 def _read_key(fd: int) -> str:
     """Read one key from *fd* and return a name string."""
-    ch = os.read(fd, 1)
-    if ch == b"\x1b":
-        rest = b""
-        try:
-            os.set_blocking(fd, False)
-            rest = os.read(fd, 8)
-        except Exception:
-            pass
-        finally:
-            os.set_blocking(fd, True)
-        seq = ch + rest
-        if seq in (b"\x1b[A", b"\x1bOA"):
-            return "UP"
-        if seq in (b"\x1b[B", b"\x1bOB"):
-            return "DOWN"
-        if seq == b"\x1b":
-            return "ESC"
-        return "OTHER"  # HOME, END, PAGE_UP, PAGE_DOWN, DELETE, etc. — ignore
-    if ch in (b"\r", b"\n"):
-        return "ENTER"
-    if ch == b"q" or ch == b"Q":
-        return "Q"
-    if ch == b"\x0f":
-        return "CTRL_O"
-    if ch == b"\x03":
+    from .picker_render import get_key
+    key = get_key(fd)
+    if key == 'CTRL_C':
         raise KeyboardInterrupt
-    return "OTHER"
+    if key == 'TERMINAL_REPORT':
+        return key
+    return key if key in {'UP', 'DOWN', 'ESC', 'ENTER', 'CTRL_O'} else 'OTHER'
 
 
 
@@ -134,9 +118,7 @@ def _build_content(show: dict, w: int) -> list[str]:
     fmt   = show.get("type") or show.get("format") or ""
     if fmt:
         stats.append(fmt.replace("_", " "))
-    status = show.get("_anilist_status") or show.get("status") or ""
-    if any(term in str(show.get("status") or "").upper() for term in ("FINISHED", "COMPLETED", "ENDED")) or any(term in str(show.get("_anilist_status") or "").upper() for term in ("FINISHED", "COMPLETED", "ENDED")):
-        status = "Finished"
+    status = resolved_media_status(show)
     if status:
         stats.append(status.replace("_", " ").title())
     season_info = show.get("season") or {}
@@ -150,9 +132,9 @@ def _build_content(show: dict, w: int) -> list[str]:
         stats.append(f"{season_q} {season_y}")
     elif season_y:
         stats.append(str(season_y))
-    score = show.get("score")
-    if score:
-        stats.append(f"★ {score:.1f}")
+    rating = format_rating(show.get('score'), missing='')
+    if rating:
+        stats.append(f"{_style('metadata.rating')}⋆{MUTED}{rating[1:]}")
     if stats:
         lines.append(f"{MUTED}{(' • ').join(stats)}{RESET}")
         lines.append("")
@@ -164,7 +146,12 @@ def _build_content(show: dict, w: int) -> list[str]:
     total_eps = _positive_int(show.get("episodeCount")) or _positive_int(show.get("episodes"))
     # ── AniList tracking ──────────────────────────────────────────────
     al_list     = show.get("_anilist_list") or ""
-    al_progress = _positive_int(show.get("_anilist_progress"))
+    try:
+        al_progress = int(show['_anilist_progress'])
+        if al_progress < 0:
+            al_progress = None
+    except (KeyError, TypeError, ValueError, OverflowError):
+        al_progress = None
     if al_list:
         status_label = al_list.replace("_", " ").title()
         status_str = status_label
@@ -185,17 +172,9 @@ def _build_content(show: dict, w: int) -> list[str]:
         _section("Episodes", " • ".join(ep_parts), w, lines)
 
     # ── Next airing ───────────────────────────────────────────────────
-    next_ep   = _positive_int(show.get("_next_airing_ep"))
-    next_time = show.get("_next_airing_time")
-    if next_ep and next_time is not None:
-        try:
-            from media_cli.domain.metadata import format_time
-            time_str = f"in {format_time(int(next_time))}"
-        except (ValueError, TypeError):
-            time_str = str(next_time)
-        _section("Next Episode", f"EP {next_ep} • {time_str}", w, lines)
-    elif next_ep:
-        _section("Next Episode", f"EP {next_ep}", w, lines)
+    next_airing = format_next_airing(show)
+    if next_airing:
+        _section("Next Episode", next_airing.removeprefix('Next '), w, lines)
 
     # ── Dates ─────────────────────────────────────────────────────────
     start = _fmt_fuzzy_date(show.get("airedStart"))
@@ -207,9 +186,9 @@ def _build_content(show: dict, w: int) -> list[str]:
         _section("Aired", date_str, w, lines)
 
     # ── Genres ────────────────────────────────────────────────────────
-    genres = show.get("genres") or []
-    if isinstance(genres, list) and genres:
-        _section("Genres", " • ".join(str(g) for g in genres[:8] if g), w, lines)
+    genres = genre_text(show)
+    if genres != "No genres available":
+        _section("Genres", genres, w, lines)
 
     # ── Description ───────────────────────────────────────────────────
     desc = _clean_html(str(show.get("description") or "").strip())
@@ -363,7 +342,19 @@ def _show_info_screen(
         scroll = _render(scroll)
 
         while True:
+            # A freshly fetched Info cover may finish after the first frame.
+            if poster_manager is not None and not poster_raw:
+                ready = poster_manager.get(show)
+                if ready:
+                    poster_raw = ready
+                    scroll = _render(scroll)
+                elif show.get('_poster_status') == 'loading':
+                    import select
+                    if not select.select([tty_fd], [], [], 0.1)[0]:
+                        continue
             key = _read_key(tty_fd)
+            if key == "TERMINAL_REPORT":
+                continue
             if can_scroll and key == "DOWN":
                 scroll += 1
                 scroll = _render(scroll)

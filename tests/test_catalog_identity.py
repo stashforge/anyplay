@@ -25,9 +25,9 @@ def test_matching_cache_tracks_title_changes():
 
 def test_matching_cache_is_bounded():
     matching.reset_title_cache()
-    for index in range(600):
+    for index in range(2100):
         matching._cached_match_titles({"name": f"Title {index}"})
-    assert len(matching._title_cache) == 512
+    assert len(matching._title_cache) == 2048
 
 
 @pytest.mark.parametrize("same_provider", [False, True])

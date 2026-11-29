@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from ..ui.responsive_metadata import with_production_context
+
+from ..domain.episode_dates import episode_release_context
+
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -65,7 +69,9 @@ def build_history_items(
         image_key = f"{reference.provider_id}:{reference.show_id}"
         url = PosterManager._get_cover_url(show) if show_cover else None
         image = (ImageSpec(image_key, "available", url) if url else ImageSpec(image_key, "unavailable")) if show_cover and reference.provider_id != "torrent" else None
-        updated = format_relative_time(entry.get("timestamp"), now=now)
+        updated = format_relative_time(show.get("_metadata_updated_at"), now=now)
+        activity_text = (activity or {}).get((reference.provider_id, reference.show_id, reference.translation_type), "")
+        activity_text = " · ".join(part for part in (activity_text, f"Updated {updated}" if updated else "") if part)
         info_lines = ()
         if reference.provider_id == "torrent":
             from ..ui.torrent_results import information_content
@@ -87,12 +93,13 @@ def build_history_items(
                 show, reference.translation_type, primary=show.get("name") or None, local_only=True,
             ),
             image=image, reference=reference, info_lines=info_lines, filter_values=tuple(values.items()),
-            activity=(activity or {}).get((reference.provider_id, reference.show_id, reference.translation_type), ""),
+            activity=activity_text,
             extra_details=sanitize_terminal_text(genre_text(show)),
             prefix=StyledText((TextRun("\u25c6 ", "history.new_release"),)) if new_release else "",
             info=sanitize_terminal_text(show.get("description") or ""),
             footer_context=tuple(sanitize_terminal_text(part) for part in (
-                provider_label(show, include_unlinked=True), f"Updated {updated}" if updated else "",
+                provider_label(show, include_unlinked=True), *episode_release_context(show, reference.translation_type),
+                *with_production_context("", show).split("  "),
             ) if part),
         ))
     return tuple(rows)

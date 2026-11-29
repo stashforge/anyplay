@@ -11,7 +11,7 @@ def select_playback_settings(monkeypatch):
     from media_cli.app.details_menu_controller import DetailsMenuController, DetailsMenuResult
     from media_cli.ui.view_picker import run_view_session
 
-    def run_menu(flags, ui, *, read_view, switch_translation, information, activate=None, ready=None, can_activate=None):
+    def run_menu(flags, ui, *, read_view, switch_translation, information, activate=None, ready=None, can_activate=None, **_presentation_kwargs):
         view = read_view()
         if view.prompt in {"Playback", "Skip Settings"}:
             controller = DetailsMenuController(

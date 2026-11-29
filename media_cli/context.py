@@ -90,8 +90,6 @@ class UiState:
     ``globals()``.
     """
 
-    tui_layout: str = "bottom"
-
     # Hover / poster
     hovered_show_id: str | None = None
     """Provider ID of the show currently highlighted in the picker."""

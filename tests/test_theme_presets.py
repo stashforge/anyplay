@@ -30,7 +30,7 @@ def test_player_roles_preserve_mint_and_follow_lavender():
     assert mint.resolve_style('player.status') == TextStyle(BasicColor.CYAN, bold=True)
     assert mint.resolve_style('player.title') != lavender.resolve_style('player.title')
     assert mint.resolve_style('player.section') != lavender.resolve_style('player.section')
-    for role in ('player.progress', 'player.progress_empty', 'player.preferred', 'player.status'):
+    for role in ('player.progress', 'player.preferred', 'player.status'):
         assert mint.resolve_style(role) == lavender.resolve_style(role)
 
 
@@ -52,7 +52,9 @@ assert SECTION_LABEL == MINT_SCREEN_THEME.prefix(MINT_SCREEN_THEME.resolve_style
 
 def test_progress_is_neutral_and_airing_is_distinct():
     for preset in (theme.MINT_THEME, theme.LAVENDER_THEME):
-        assert preset.resolve_style('library.progress') == preset.resolve_style('library.value')
+        assert preset.resolve_style('library.progress').foreground is None
+        assert preset.resolve_style('library.label') == preset.tab_inactive
+        assert not preset.resolve_style('library.progress').bold
         airing = preset.resolve_style('library.airing')
         assert airing.foreground == 117
         assert not airing.bold

@@ -90,8 +90,8 @@ class ProviderSelection(ListSelection):
         return frame.lines
 
 
-def run_provider_selection(entries, current, *, layout="bottom"):
-    state = ProviderSelection(entries, current, bottom=layout != "top")
+def run_provider_selection(entries, current, *, layout="top"):
+    state = ProviderSelection(entries, current, bottom=False)
     state.selected = next((i for i, (key, _meta) in enumerate(entries) if key == current), 0)
     def key(value):
         if value == "?" and not state.filtering:

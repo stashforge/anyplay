@@ -5,7 +5,7 @@ from dataclasses import replace
 import pytest
 from test_footer_rendering import foreground_at
 
-from media_cli.core.terminal import strip_ansi
+from media_cli.core.terminal import display_width, strip_ansi
 from media_cli.domain import metadata
 from media_cli.ui import panels
 from media_cli.ui.styled_text import StyledText
@@ -40,18 +40,19 @@ def show(status="CURRENT"):
 @pytest.mark.parametrize("status", ["CURRENT", "COMPLETED", "PLANNING", "DROPPED", "PAUSED", "REPEATING"])
 def test_legacy_panel_preserves_visible_text_and_per_piece_colors(width, status):
     item = show(status)
-    old_metadata = panels.C_META + panels._t(metadata.format_info_metadata_line(item), width) + panels.C_RESET
     lines = panels.render_header_card(item, width=width, main_title="Example", footer_text="Navigation")
     assert len(lines) == 4
     assert lines[:2] == [
         panels.C_TITLE + panels._t("Example", width) + panels.C_RESET,
         panels.C_ALT + panels._t("Alternate", width) + panels.C_RESET,
     ]
-    assert strip_ansi(lines[2]) == strip_ansi(old_metadata)
+    plain = strip_ansi(lines[2])
+    assert display_width(plain) <= width
+    if width >= 80:
+        assert "4/12" in plain and "Avail 8" in plain and "Next EP 9 in 1h" in plain
+    if width >= 240:
+        assert "2026" in plain and "2026 -" not in plain
     assert lines[3] == "EXISTING FOOTER"
-    for token in ("AL ", "AIRING", "TV", "SUB", "Watched", "4/12", "Avail", "Next", "2026", "84"):
-        if token in strip_ansi(lines[2]):
-            assert foreground_at(lines[2], token) == foreground_at(old_metadata, token)
 
 
 def test_legacy_panel_delegates_structured_metadata_not_ansi(monkeypatch):

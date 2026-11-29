@@ -117,7 +117,7 @@ def test_desktop_wires_native_candidates_but_custom_and_disabled_keep_priority(m
             return "QUIT", 0
 
     def play(**kwargs):
-        return play_desktop(Ipc(), "Title", "1", {"link": "/tmp/test.mp4", "skip_intervals": [native()]},
+        return play_desktop(Ipc(), "Title", "1", {"link": "https://example.test/video.mp4", "skip_intervals": [native()]},
                             get_resume_time=lambda *a: 0, get_preferred_mirror=lambda *a: {},
                             update_stream_info=lambda *a: None, **kwargs)
 
@@ -134,7 +134,7 @@ def test_desktop_wires_native_candidates_but_custom_and_disabled_keep_priority(m
 
 
 @pytest.mark.parametrize("complete", [False, True])
-def test_android_exports_native_exclusively_without_filling_missing_types(monkeypatch, complete):
+def test_android_exports_native_exclusively_without_filling_missing_types(monkeypatch, installed_android_launcher, complete):
     from media_cli.media import aniskip
     from media_cli.playback import android
 
@@ -173,7 +173,7 @@ def test_inflight_aniskip_result_does_not_replace_native_when_duration_changes(m
     lookup.close()
 
 
-def test_android_native_skips_obey_disable_and_work_without_mal(monkeypatch):
+def test_android_native_skips_obey_disable_and_work_without_mal(monkeypatch, installed_android_launcher):
     from media_cli.media import aniskip
     from media_cli.playback import android
 

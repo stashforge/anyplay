@@ -12,7 +12,7 @@ def assignments(text):
 
 
 def expanded_view(original):
-    from .config import DEFAULT_CONFIG, CONFIG_CHOICES, CONFIG_MINIMUMS, serialize_conf
+    from .config import DEFAULT_CONFIG, CONFIG_CHOICES, CONFIG_MINIMUMS, RETIRED_CONFIG_KEYS, serialize_conf
     active = assignments(original)
     result = ['# Expanded editor: uncomment settings to enable them.',
               '# Existing keys update in place; new keys append to your real config.',
@@ -30,7 +30,7 @@ def expanded_view(original):
         if key in CONFIG_MINIMUMS:
             result.append(f'# Minimum: {CONFIG_MINIMUMS[key]}')
         result.append(active.get(key, '# ' + line))
-    extras = [line for key, line in active.items() if key not in represented]
+    extras = [line for key, line in active.items() if key not in represented and key not in RETIRED_CONFIG_KEYS]
     if extras:
         result.extend(['', '# Custom settings', *extras])
     return '\n'.join(result) + '\n'

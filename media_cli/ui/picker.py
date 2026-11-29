@@ -21,6 +21,7 @@ import hashlib
 import logging
 import os
 from .viewport import content_size as _content_size
+from .terminal_output import prepare_terminal_output
 import select
 import signal
 import sys
@@ -325,7 +326,7 @@ def tui_pick(
 
     # Keep explicit presentations and the structured migration on their own routes.
     legacy_framed = not structured and not return_query_on_enter
-    if legacy_framed and getattr(ui, "tui_layout", "bottom") == "top":
+    if legacy_framed:
         # The source's leading item belongs at the leading edge of the layout.
         # Use the same direction for rendering, scrolling and arrow handling.
         reverse_items = not reverse_items
@@ -547,7 +548,7 @@ def tui_pick(
             clear_prefix = terminal_images.clear_if_active()
             _persistent_rendered_lines = list(out)
             first_frame_pending = False
-            tty_file.write(f"{clear_prefix}\033[?25l{frame}\033[{rows};{cols}H\033[?25l".encode())
+            tty_file.write(prepare_terminal_output(f"{clear_prefix}\033[?25l{frame}\033[{rows};{cols}H\033[?25l").encode())
             tty_file.flush()
             last_paint_at = time.monotonic()
             return
@@ -572,7 +573,7 @@ def tui_pick(
             clear_prefix = terminal_images.clear_now()
             buf = f"{clear_prefix}\033[?25l{frame}\033[{rows};{cols}H\033[?25l"
             _persistent_rendered_lines = list(out)
-            tty_file.write(buf.encode())
+            tty_file.write(prepare_terminal_output(buf).encode())
             tty_file.flush()
             last_paint_at = time.monotonic()
             return
@@ -817,7 +818,7 @@ def tui_pick(
                 custom = item_render_fn(index, query, False, width) if item_render_fn else None
                 prefix = item_prefix_fn(index) if item_prefix_fn else ""
                 kind = RowKind.HEADING if index in heading_indices else RowKind.DISABLED if disabled else RowKind.OPTION
-                prefix = " " * row_indentation.columns_for(kind) + prefix
+                prefix = " " * min(row_indentation.columns_for(kind), max(0, width - 1)) + prefix
                 if custom is not None:
                     mark = ("[✔] " if index in marked_indices else "[ ] ") if multi_select else ""
                     return prefix + mark + custom
@@ -852,7 +853,7 @@ def tui_pick(
                 current_prompt(), options, filt, filt[sel] if filt else -1,
                 width=cols, height=rows, header=framed_header, query=query,
                 cursor=cursor_pos, scroll=scroll, reverse=reverse_items,
-                tui_layout=getattr(ui, "tui_layout", "bottom"), action_hint=action_hint,
+                tui_layout="top", action_hint=action_hint,
                 poster=actual_top_header if flags.show_image else None,
                 render_name=framed_name, shortcuts=shortcuts,
                 chrome=dict(frame_chrome, filter_editing=smart_filter_editing, cursor_visible=blink_on) if chrome_fn else None, tab_viewports=tab_windows(ui),
@@ -899,7 +900,7 @@ def tui_pick(
         if frame or clear_prefix or overlay or acknowledge_frame:
             # Park hidden hardware cursor at bottom-right so it never renders under graphics
             buf = f"{clear_prefix}\033[?25l{frame}{overlay}\033[{rows};{cols}H\033[?25l"
-            encoded = buf.encode()
+            encoded = prepare_terminal_output(buf).encode()
             write_started = time.monotonic()
             tty_file.write(encoded)
             tty_file.flush()

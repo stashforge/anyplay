@@ -52,7 +52,7 @@ def test_local_playback_checks_only_selected_tool(monkeypatch, tmp_path, termux,
     monkeypatch.setattr("shutil.which", lambda name: checked.append(name) or f"/bin/{name}")
     monkeypatch.setattr(local.subprocess, "run", lambda command, **kw: launched.append(command))
     assert local.play_local_video(str(path), player, termux=termux, error=pytest.fail)
-    assert checked == [tool]
+    assert checked and set(checked) == {tool}
     assert launched[0][0] == tool
 
 

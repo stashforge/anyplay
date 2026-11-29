@@ -62,8 +62,8 @@ def positive_int(value):
 def has_untrusted_releasing_total(anime, available_count=None):
     provider = str((anime or {}).get("_provider") or (anime or {}).get("provider") or "").casefold()
     anime_type = str((anime or {}).get("type") or "").casefold()
-    status = str((anime or {}).get("status") or "").upper()
-    if "RELEASING" not in status:
+    status = resolved_media_status(anime or {})
+    if status != "AIRING":
         return False
     if provider not in {"animexin", "lucifer", "animekhor"} and anime_type != "ona":
         return False
@@ -236,7 +236,7 @@ def format_available_episodes(anime, ttype="sub", local_only=False):
     import decimal
     from .episodes import episode_display_summary, extract_episode_tags, parse_episode_dual_numbers
 
-    if str(anime.get("status") or "").upper() != "RELEASING":
+    if resolved_media_status(anime) != "AIRING":
         return ""
 
     eids = anime.get("_episode_ids") or []
@@ -343,7 +343,7 @@ def format_years(start_year, end_year, status=None):
 
 
 def should_refresh_anilist(anime, now=None):
-    if str(anime.get("status") or "").upper() != "RELEASING":
+    if resolved_media_status(anime) != "AIRING":
         return False
     airing_at = anime.get("_next_airing_at")
     if not airing_at:
@@ -379,25 +379,37 @@ def anilist_list_status_label(anime, local_only=False, hide_status=None):
 
 
 
+def resolved_media_status(anime):
+    """One media-status decision for title cards, Info and player metadata."""
+    raw = (anime.get("status") if provider_status_is_authoritative(anime)
+           else anime.get("_anilist_status") or anime.get("status"))
+    status = str(raw or "").strip().upper().replace("_", " ")
+    aliases = {
+        "RELEASING": "AIRING", "ONGOING": "AIRING", "ON GOING": "AIRING",
+        "CURRENTLY AIRING": "AIRING", "COMPLETED": "FINISHED", "ENDED": "FINISHED",
+        "FINISHED AIRING": "FINISHED", "NOT YET RELEASED": "UPCOMING",
+        "NOT YET AIRED": "UPCOMING", "CANCELED": "CANCELLED",
+    }
+    return aliases.get(status, status)
+
+
 def anime_status_label(anime):
-    provider_authority = provider_status_is_authoritative(anime)
-    status = str(
-        anime.get("status")
-        if provider_authority
-        else anime.get("_anilist_status") or anime.get("status") or ""
-    ).upper()
-    color = "\033[38;5;250m"
-    if any(term in status for term in ("FINISHED", "COMPLETED", "ENDED")):
-        return f"{color}FINISHED{DIM}"
-    if "RELEASING" in status or status == "AIRING":
-        return f"{color}AIRING{DIM}"
-    if any(term in status for term in ("NOT_YET_RELEASED", "NOT YET RELEASED", "UPCOMING")):
-        return f"{color}UPCOMING{DIM}"
-    if "CANCELLED" in status:
-        return f"{color}CANCELLED{DIM}"
-    if "HIATUS" in status:
-        return f"{color}HIATUS{DIM}"
+    status = resolved_media_status(anime)
+    if status in {"FINISHED", "AIRING", "UPCOMING", "CANCELLED", "HIATUS"}:
+        return f"\033[38;5;250m{status}{DIM}"
     return ""
+
+
+def show_years(anime):
+    """Resolve provider date strings and AniList fuzzy dates identically."""
+    import re
+    def year(value):
+        if isinstance(value, dict):
+            return value.get("year")
+        match = re.search(r"\b(\d{4})\b", str(value or ""))
+        return match[1] if match else None
+    return format_years(year(anime.get("airedStart")), year(anime.get("airedEnd")),
+                        resolved_media_status(anime))
 
 
 def anilist_status_label(anime, local_only=False, hide_status=None):
@@ -406,6 +418,17 @@ def anilist_status_label(anime, local_only=False, hide_status=None):
         local_only=local_only,
         hide_status=hide_status,
     ) or anime_status_label(anime)
+
+
+def format_rating(score, missing='⋆ -'):
+    """Canonical ten-point display, independent of API scalar representation."""
+    if isinstance(score, bool):
+        return missing
+    try:
+        value = float(score)
+    except (TypeError, ValueError, OverflowError):
+        return missing
+    return f'⋆ {value:.1f}' if 0 < value <= 10 else missing
 
 
 def _info_metadata_fields(
@@ -440,26 +463,8 @@ def _info_metadata_fields(
         anime_type = "UNKNOWN TYPE"
 
     sub_dub_label = str(ttype or "sub").upper()
-    def _ext_year(val):
-        if isinstance(val, dict): return val.get("year")
-        if isinstance(val, str):
-            import re
-            m = re.search(r'\b(20\d{2}|19\d{2})\b', val)
-            return m.group(1) if m else val
-        return None
-
-    aired_start = anime.get("airedStart")
-    aired_end = anime.get("airedEnd")
-    years_status = anime.get("status") if provider_status_is_authoritative(anime) else anime.get("_anilist_status") or anime.get("status")
-    if any(term in str(anime.get("status") or "").upper() for term in ("FINISHED", "COMPLETED", "ENDED")):
-        years_status = "FINISHED"
-    years = format_years(
-        _ext_year(aired_start),
-        _ext_year(aired_end),
-        years_status,
-    )
-    score = anime.get("score")
-    score_text = f"★ {score}" if score else "★ -"
+    years = show_years(anime)
+    score_text = format_rating(anime.get('score'))
 
     if anilist_label:
         status_role = {
@@ -526,7 +531,11 @@ def format_info_metadata_parts(
                 if space:
                     parts.append((" " + sanitize_terminal_text(value), "details"))
         else:
-            parts.append((sanitize_terminal_text(legacy_text), role))
+            text = sanitize_terminal_text(legacy_text)
+            if text.startswith('⋆ '):
+                parts.extend((('⋆', 'metadata.rating'), (text[1:], role)))
+            else:
+                parts.append((text, role))
     return tuple(parts)
 
 
@@ -797,7 +806,8 @@ def apply_provider_metadata_to_history_show(show, provider_show):
             show["_metadata_fields_loaded"] = loaded
             changed = True
 
-    for key in ("status", "episodeCount", "airedStart", "airedEnd", "score", "type", "season"):
+    for key in ("status", "episodeCount", "airedStart", "airedEnd", "score", "type", "season",
+                "durationMinutes", "studios", "sourceMaterial"):
         val = provider_show.get(key)
         if key == "status" and val and any(term in str(val).upper() for term in ("FINISHED", "COMPLETED", "ENDED")):
             val = "FINISHED"

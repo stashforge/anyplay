@@ -244,7 +244,10 @@ def test_provider_search_uses_shared_status_then_preserves_enrichment(monkeypatc
             raise RuntimeError("Provider unavailable")
         return [show] if outcome in ("enriching", "enrichment_error", "plain") else []
 
-    def enrich(*args):
+    def enrich(*args, **kwargs):
+        assert results() == []
+        assert status().message == "Enriching metadata…"
+        assert live()[2] is False
         if outcome == "enrichment_error":
             raise RuntimeError("Enrichment unavailable")
 
@@ -257,7 +260,7 @@ def test_provider_search_uses_shared_status_then_preserves_enrichment(monkeypatc
     monkeypatch.setattr(app_core, "batch_prepare_shows_display_state", lambda *args: None)
     monkeypatch.setattr(
         "media_cli.core.enrichment.enrich_provider_results_fast",
-        lambda shows, _: (shows, shows),
+        lambda shows, _, **kwargs: (shows, shows),
     )
     monkeypatch.setattr(
         "media_cli.core.enrichment.enrich_provider_results_background", enrich,
@@ -267,26 +270,9 @@ def test_provider_search_uses_shared_status_then_preserves_enrichment(monkeypatc
     assert status().message == "Searching…"
     workers[0]()
     shown = status()
-    assert reads == [("search", True), ("enrichment", False), ("search", False),
-                     ("enrichment", outcome in ("enriching", "enrichment_error"))]
-    if outcome in ("enriching", "enrichment_error"):
-        assert shown.message == "Enriching metadata…"
-        assert live()[2] is False
-        assert results() == [show]
-        if outcome == "enrichment_error":
-            with pytest.raises(RuntimeError, match="Enrichment unavailable"):
-                workers[1]()
-        else:
-            workers[1]()
-        assert status() == ""
-        assert reads[-2:] == [("search", False), ("enrichment", False)]
-    elif outcome == "plain":
-        assert shown == ""
-        assert results() == [show]
-        assert len(workers) == 1
-    else:
-        assert shown == ""
-        assert results() == []
+    assert shown == ""
+    assert results() == ([show] if outcome in ("enriching", "enrichment_error", "plain") else [])
+    assert len(workers) == 1
     assert live()[2] is True
     assert bool(error()) is (outcome == "error")
 

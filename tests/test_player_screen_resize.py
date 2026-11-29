@@ -1,4 +1,5 @@
 import os
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -35,7 +36,18 @@ def player_frame(monkeypatch):
 
 
 def body(frame):
-    return strip_ansi(frame.split("\033[J", 1)[0]).split("\r\n")
+    # Frames now use absolute viewport coordinates, including internal padding.
+    # Decode physical rows rather than treating cursor-positioned output as CRLF.
+    parts = re.split(r"\x1b\[(\d+);(\d+)H", frame.split("\033[J", 1)[0])
+    if len(parts) == 1:
+        return strip_ansi(parts[0]).split("\r\n")
+    rows = []
+    for offset in range(1, len(parts), 3):
+        row, column = int(parts[offset]), int(parts[offset + 1])
+        while len(rows) < row:
+            rows.append("")
+        rows[row - 1] = " " * (column - 1) + strip_ansi(parts[offset + 2])
+    return rows
 
 
 @pytest.mark.parametrize("width,height", [(100, 42), (80, 24), (70, 20), (40, 18), (40, 12)])

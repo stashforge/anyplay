@@ -13,8 +13,8 @@ Built for Linux and Android through Termux.
 
 ## Install
 
-Requires **Python 3.10+**. Install `pipx`, `mpv`, and `ffmpeg` with your system's
-package manager, then:
+Requires **Python 3.10+**. Install `pipx`, `ffmpeg`, and either `mpv` or VLC with
+your system's package manager, then:
 
 ```sh
 git clone https://github.com/stashforge/anyplay.git
@@ -24,6 +24,8 @@ pipx install '.[native-crypto]'
 
 The crypto extra supports Gotaku and additional native extractors. Some actions
 need optional tools; Anyplay explains missing requirements when you use them.
+Desktop playback prefers mpv and falls back to VLC when mpv is absent. Use
+`anyplay -p vlc` or the Playback menu to choose a player for the session.
 
 ### Termux
 
@@ -56,7 +58,12 @@ anyplay search animethemes:"oshi no ko"
 anyplay history                       # Browse watch history
 anyplay continue                      # Resume the last title
 anyplay downloads                     # Open your offline library
+anyplay order "cowboy bebop"           # Print franchise release order
+anyplay order mal:1                    # Look up by MAL ID (anilist:1 also works)
 ```
+
+Matched anime titles also offer Watch order in Details. Press Enter to find a title
+on your provider, or `i` to load full information from AniList/MAL.
 
 Choose playback or download actions from a title's menu. Press `?` for the current
 screen's shortcuts, `/` to filter, and Alt+D to open the download manager.
@@ -76,6 +83,11 @@ anyplay theme preview ember
 
 Use `anyplay config set theme ember` to save a theme. Settings omitted from your
 config use their defaults.
+
+Set `selection_style` to `arrow` (default), `arrow-accent`, `bar`, `bar-accent`,
+`solid`, or `fade`. Bar styles have no row background; solid/fade highlight the row. `fade-#212121` supplies a fallback endpoint only when neither the
+theme nor terminal provides a background. Without any endpoint, fades use a
+solid highlight. Restart after changing it.
 
 ## Optional Integrations
 

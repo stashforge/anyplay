@@ -5,7 +5,7 @@ import logging
 import os
 import re
 import shutil
-import subprocess
+from .image_process import run as run_image_process, is_shutting_down
 import tempfile
 import threading
 import time
@@ -183,7 +183,7 @@ class PosterManager:
         return url
 
     def get(self, show):
-        if not self.enabled():
+        if is_shutting_down() or not self.enabled():
             return None
         url = self._get_cover_url(show)
         if not url:
@@ -231,6 +231,8 @@ class PosterManager:
     def _prepare_cover(self, show, url, url_hash):
         try:
             time.sleep(COVER_DOWNLOAD_DWELL_SECONDS)
+            if is_shutting_down():
+                return
             hovered = self.hovered_show_id()
             target = show.get("_id") or show.get("id") or show.get("title") or show.get("name")
             if hovered and target and str(hovered) != str(target):
@@ -346,6 +348,8 @@ class PosterManager:
             if not render_src_jpg:
                 os.makedirs(cache_dir, exist_ok=True)
                 image_data = fetch_cover_bytes(url)
+                if is_shutting_down():
+                    return
                 descriptor, temporary_path = tempfile.mkstemp(
                     suffix=".jpg",
                     prefix="allmanga_tmp_",
@@ -354,7 +358,7 @@ class PosterManager:
                     temporary.write(image_data)
 
                 if shutil.which("magick"):
-                    converted = subprocess.run(
+                    converted = run_image_process(
                         [
                             "magick",
                             temporary_path,
@@ -368,7 +372,7 @@ class PosterManager:
                     if converted.returncode != 0:
                         raise RuntimeError("ImageMagick could not decode cover")
                 elif shutil.which("ffmpeg"):
-                    converted = subprocess.run(
+                    converted = run_image_process(
                         [
                             "ffmpeg",
                             "-y",

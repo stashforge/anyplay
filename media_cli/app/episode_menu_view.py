@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from ..domain.episode_dates import episode_map, episode_date_text
 from ..ui.help import picker_help
 from ..ui.styled_text import StyledText, TextRun
 from ..ui.view_model import ActionHint, Inherit, ViewAction, ViewItem, ViewSpec
@@ -39,15 +40,16 @@ def _label(option: EpisodeMenuOption) -> str | StyledText:
     return StyledText(runs)
 
 
-def _hint(option: EpisodeMenuOption, local_only: bool) -> StyledText:
+def _hint(option: EpisodeMenuOption, local_only: bool, date_text="") -> StyledText:
     if option.downloaded:
         text = "watched \u2022 ready to watch" if option.watched else "ready to watch"
     elif option.watched:
         text = "watched \u2022 not downloaded" if local_only else "watched"
     elif local_only:
-        return StyledText((TextRun("\u2718", "episode.missing"), TextRun(" not downloaded", "muted")))
+        return StyledText((TextRun("\u2718", "episode.missing"), TextRun(" not downloaded" + (" • " + date_text if date_text else ""), "muted")))
     else:
         text = ""
+    text = " • ".join(part for part in (date_text, text) if part)
     return StyledText((TextRun(text, "muted"),))
 
 
@@ -74,9 +76,10 @@ def build_episode_menu_view(
         context=context, local_only=local_only, show_cover=show_cover, feedback=feedback,
     )
     has_downloads = any(option.downloaded and option.enabled for option in options)
+    dates = episode_map(show, ttype)
     items = tuple(
         ViewItem(
-            f"episode:{ttype}:{option.episode_id}", _label(option), hint=_hint(option, local_only),
+            f"episode:{ttype}:{option.episode_id}", _label(option), hint=_hint(option, local_only, episode_date_text(dates.get(option.episode_id))),
             details=Inherit, enabled=option.enabled, reference=option.episode_id,
             action_hints=(ActionHint("select", "Download" if local_only and not option.downloaded else "Play"),)
             + ((ActionHint("delete", "Delete", visible=option.downloaded),) if has_downloads else ()),

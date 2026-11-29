@@ -249,5 +249,6 @@ def test_loading_status_stays_with_loading_block_instead_of_screen_bottom(monkey
     assert 'Requesting episode metadata' in strip_ansi(body)
     assert 'Requesting episode metadata' not in strip_ansi(frame.split('\x1b[J',1)[1])
     rows = strip_ansi(body).split('\r\n')
-    assert rows[-1] == 'Requesting episode metadata'
-    assert 'cancel' in rows[-3].lower()
+    assert rows[-1].endswith('Requesting episode metadata')
+    assert 'cancel' in strip_ansi(body).lower()
+    assert body.index('cancel') < body.index('Requesting episode metadata')

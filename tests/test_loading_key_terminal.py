@@ -34,14 +34,14 @@ finish(dict(calls=calls, pending=session.navigation is not None))
 """
     with Terminal(tmp_path, script, columns=140) as terminal:
         terminal.until(b"FETCHING-ORIGINAL")
-        terminal.until(b"\033[35;140H")
+        terminal.until(b"\033[35;130H")
         os.write(terminal.master, b"\x12")
         terminal.until(b"Hang on, still loading.")
-        terminal.until(b"\033[35;140H")
+        terminal.until(b"\033[35;130H")
         terminal.cursor = len(terminal.output)
         terminal.until(b"FETCHING-ORIGINAL")
         if outcome == "cancel":
-            terminal.until(b"\033[35;140H")
+            terminal.until(b"\033[35;130H")
             terminal.cursor = len(terminal.output)
             os.write(terminal.master, b"\x1b")
             terminal.until(b"SOURCE-CONTEXT")

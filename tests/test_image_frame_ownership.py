@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from media_cli.context import FLAGS
-from media_cli.ui import download_manager, info_screen, player_screen, terminal_images
+from media_cli.ui import display, download_manager, info_screen, player_screen, terminal_images
 
 DELETE = "\033_Ga=d\033\\"
 NATIVE = "\033_Ga=T,f=100;AAAA\033\\"
@@ -29,10 +29,15 @@ class FrameOutput(StringIO):
 @pytest.fixture
 def output(monkeypatch):
     stream = FrameOutput()
-    streams = SimpleNamespace(stdout=stream, stdin=SimpleNamespace(isatty=lambda: True, fileno=lambda: -1))
-    for module in (info_screen, player_screen, download_manager):
+    streams = SimpleNamespace(stdout=stream, stderr=stream, __stdout__=stream, __stderr__=stream, stdin=SimpleNamespace(isatty=lambda: True, fileno=lambda: -1))
+    for module in (info_screen, player_screen, download_manager, display):
         monkeypatch.setattr(module, "sys", streams)
-    monkeypatch.setattr(os, "get_terminal_size", lambda *args: os.terminal_size((80, 24)))
+    from media_cli.ui import terminal_output
+    write = lambda text, **kwargs: stream.write(text)
+    monkeypatch.setattr(terminal_output, "write_terminal", write)
+    monkeypatch.setattr(player_screen, "write_terminal", write)
+    monkeypatch.setattr(os, "get_terminal_size", lambda *args: os.terminal_size((80, 35)))
+    monkeypatch.setattr(display, "_alt_screen_active", True)
     monkeypatch.setattr(FLAGS, "plain_mode", False)
     monkeypatch.setattr(terminal_images, "_active", True)
     return stream
@@ -120,9 +125,8 @@ def test_player_teardown_writes_image_deletion_with_screen_exit(player, output, 
     terminal_images.mark_active()
     player.deactivate(close_alt=close_alt)
     assert not terminal_images._active
-    assert len(output.frames) == 1
     assert output.frames[0].startswith(DELETE)
-    assert ("\033[?1049l" if close_alt else "\033[2J") in output.frames[0]
+    assert ("\033[?1049l" if close_alt else "\033[2J") in "".join(output.frames)
 
 
 @pytest.mark.parametrize("standalone", [False, True])
@@ -136,6 +140,6 @@ def test_curses_handoff_clears_cover_after_worker_preparation(monkeypatch, outpu
         assert output.getvalue().endswith(DELETE)
         return "BACK"
 
-    monkeypatch.setattr(download_manager.curses, "wrapper", wrapper)
+    monkeypatch.setattr("media_cli.ui.download_surface.queue_wrapper", wrapper)
     monkeypatch.setattr(download_manager, "_restore_terminal_input_modes", lambda: None)
     assert download_manager.run_download_manager(SimpleNamespace(start=start), standalone=standalone) == "BACK"

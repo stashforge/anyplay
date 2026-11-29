@@ -1,3 +1,4 @@
+from health_fixtures import check_catalogue as fixture_check_catalogue
 """Sample matched title identities before checking their episode catalogues."""
 
 import json
@@ -14,7 +15,7 @@ def search(pid, title):
 
 
 def run(episode_query, **kwargs):
-    return catalogue.check_catalogue('senshi', catalogue.SENSHI_SAMPLES,
+    return fixture_check_catalogue('fixture', catalogue.SENSHI_SAMPLES,
         query=search, episode_query=episode_query, seed=42, **kwargs)
 
 
@@ -47,7 +48,7 @@ def test_only_verified_titles_can_reach_episode_lookup():
     samples = catalogue.SENSHI_SAMPLES[:3]
     def query(pid, title):
         return {'status': 'ok', 'results': [{'malId': 20}]}
-    report = catalogue.check_catalogue('senshi', samples, query=query,
+    report = fixture_check_catalogue('fixture', samples, query=query,
         episode_query=lambda pid, mid: calls.append(mid) or {'status': 'ok', 'ids': ['1']}, seed=42)
     assert calls == [20]
     assert any('reduced coverage' in s.get('reason', '').lower() for s in report['providers'][0]['stages'])
@@ -93,13 +94,13 @@ def test_episode_evidence_survives_report_writer(tmp_path):
 
 
 def test_seed_option_is_accepted_for_senshi():
-    args, _ = parse_cli_args(['health', 'senshi', '--seed', '42'])
+    args, _ = parse_cli_args(['health', 'anipm', '--seed', '42'])
     assert args.health_seed == 42
 
 
 @pytest.mark.parametrize('argv', [
     ['health', 'reports', '--seed', '42'], ['health', 'report', 'latest', '--seed', '42'],
-    ['health', 'senshi', '--seed', '-1'],
+    ['health', 'anipm', '--seed', '-1'],
 ])
 def test_seed_rejects_invalid_scope_or_value(argv):
     with pytest.raises(SystemExit) as exc:

@@ -1,4 +1,4 @@
-"""Desktop mpv playback orchestration."""
+"""Shared desktop player preparation and playback orchestration."""
 
 import logging
 import time
@@ -240,6 +240,8 @@ def play_desktop(
         skip_intervals = native + cached
 
     proxy_server = None
+    vlc = getattr(ipc_player, "name", "mpv") == "vlc"
+    vlc_dual = vlc and is_hls and bool(audio_url or audio_tracks)
     if (
         stream.get("requires_proxy")
         or stream.get("ip_version") == 4
@@ -247,6 +249,8 @@ def play_desktop(
         or "kwik." in referer
         or "megap." in url
         or "akirax.buzz" in url
+        or (vlc and url.startswith(("http://", "https://")) and bool(headers))
+        or vlc_dual
     ):
         try:
             from ..media.local_proxy import replace_active_local_proxy, start_local_proxy
@@ -258,14 +262,15 @@ def play_desktop(
                 stream_type=stream.get("type", "mp4"),
                 title=media_title,
                 subtitles=[track for track in subtitles if not str(track.get("url") or track.get("file") or "").startswith("/")],
-                target_player="mpv",
+                target_player=getattr(ipc_player, "name", "mpv"),
                 flixcloud_w_payload=stream.get("flixcloud_w_payload"),
                 flixcloud_xor_mask=stream.get("flixcloud_xor_mask"),
                 gotaku_key_seed=stream.get("gotaku_key_seed"),
                 gotaku_segment_bytes=stream.get("gotaku_segment_bytes"),
+                **({"audio_url": audio_url, "audio_tracks": audio_tracks} if vlc_dual else {}),
                 **bound_proxy_options(stream),
             )
-            if stream.get("ip_version") == 4:
+            if stream.get("ip_version") == 4 or vlc_dual:
                 audio_url, audio_tracks = "", []
             replace_active_local_proxy(proxy_server)
         except (PlaybackPreparationCancelled, KeyboardInterrupt) as exc:
@@ -278,7 +283,7 @@ def play_desktop(
             return ("CANCELLED", 0, 0, 0, 0)
         except Exception:
             proxy_server = None
-            if stream.get("ip_version") == 4:
+            if stream.get("ip_version") == 4 or (vlc and (headers or vlc_dual)):
                 if prepared_subtitles is not None:
                     prepared_subtitles.close()
                 if prepared_torrent is not None:
@@ -310,7 +315,7 @@ def play_desktop(
             )
         with playback_input_scope() if playback_input_scope else nullcontext(False) as terminal_managed:
             _prepare_with_timing(
-                'mpv-load', ipc_player.load,
+                f'{getattr(ipc_player, "name", "mpv")}-load', ipc_player.load,
                 url,
                 media_title,
                 headers,
@@ -359,7 +364,7 @@ def play_desktop(
             )
     except MpvStartupError as exc:
         ipc_player.startup_error = str(exc)
-        log.warning("mpv startup failed: %s", exc)
+        log.warning("Player startup failed: %s", exc)
         return ("STARTUP_FAILED", 0, 0, 0, 0)
     except PlaybackPreparationCancelled:
         return ("CANCELLED", 0, 0, 0, 0)

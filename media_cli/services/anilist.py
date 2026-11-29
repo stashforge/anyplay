@@ -24,11 +24,14 @@ _MEDIA_FIELDS = """
     idMal
     title { romaji english native }
     synonyms
+    relations { edges { relationType node { id idMal type } } }
     format
     type
     status
     episodes
     duration
+    source
+    studios(isMain: true) { nodes { name } }
     season
     seasonYear
     startDate { year month day }

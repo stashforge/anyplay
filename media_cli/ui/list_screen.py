@@ -77,8 +77,11 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
         summary_line += style("muted") + " · " + RESET
         summary_line += render_styled_text(styled_context, width=max(1, limit-summary_width-3), theme=theme) if styled_context else style("muted") + context + RESET
     put(2, summary_line)
+    from .selection_style import configured_style, pointer as selection_pointer, selector, paint_selection
+    selection_style = configured_style()
+    gutter = display_width(selection_pointer(selection_style))
     if not state.bottom:
-        put(3, '  ' + (columns_header or style('screen.column') + list_column_label(title) + RESET))
+        put(3, ' ' * gutter + (columns_header or style('screen.column') + list_column_label(title) + RESET))
     poster_width, cover_rows = info_cover_size()
     if poster:
         poster = compact_cover(poster) or ("" if poster_uses_native_protocol(poster) else poster)
@@ -102,7 +105,7 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
     shown = visible[start:start + capacity]
     rows_top = info_start - len(shown) if state.bottom else 4
     if columns_header and state.bottom:
-        put(rows_top - 1, "  " + columns_header)
+        put(rows_top - 1, ' ' * gutter + columns_header)
     poster_row = info_start + 1
     native = ""
     if poster_height:
@@ -114,18 +117,37 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
     name_width = max((display_width(sanitize_terminal_text(meta.get("name", key))) for key, meta in state.entries), default=0)
     for offset, index in enumerate(shown):
         key, meta = state.entries[index]
+        indentation = min(max(0, meta.get("indentation", 0)), max(0, limit - gutter - 1))
         if meta.get("heading"):
-            put(rows_top + offset, '  ' + style('muted') + sanitize_terminal_text(meta['name']) + RESET)
+            renderer = meta.get("render_name")
+            label = renderer(False, max(1, limit - gutter - indentation)) if callable(renderer) else None
+            put(rows_top + offset, ' ' * (gutter + indentation) + (label if label is not None else style('muted') + sanitize_terminal_text(meta['name'])) + RESET)
             continue
         name = sanitize_terminal_text(meta.get("name", key))
         hint = sanitize_terminal_text(meta.get("hint", ""))
-        pointer = style("prompt") + "❯ " + RESET if index == state.selected else "  "
+        pointer = selector(selection_style, theme) if index == state.selected else " " * gutter
         name_role = "row_selected" if index == state.selected and theme.row_selected != theme.row_normal else "row_normal"
         renderer = meta.get("render_name")
-        rendered = renderer(index == state.selected and theme.row_selected != theme.row_normal, max(1, limit - 2)) if callable(renderer) else None
-        name_text = (style("success") + meta["prefix"] + RESET if meta.get("prefix") else "") + (rendered if rendered is not None else render_row_text(StyledText((TextRun(name, name_role),)), columns=max(1, limit - 2), query=state.query, theme=theme))
+        rendered = renderer(index == state.selected and theme.row_selected != theme.row_normal, max(1, limit - gutter - indentation)) if callable(renderer) else None
+        name_text = (style("success") + meta["prefix"] + RESET if meta.get("prefix") else "") + (rendered if rendered is not None else render_row_text(StyledText((TextRun(name, name_role),)), columns=max(1, limit - gutter), query=state.query, theme=theme))
         padding = " " if meta.get("inline_hint") else " " * max(2, name_width - display_width(name) + 2)
-        put(rows_top + offset, RESET + pointer + name_text + RESET + (style("muted") + padding + hint + RESET if hint else ""))
+        if index == state.selected and selection_style in {'arrow-accent', 'bar-accent'}:
+            name_text = paint_selection(name_text, limit - gutter, theme, selection_style)
+        row = RESET + " " * indentation + pointer + name_text + RESET
+        hint_text = style("muted") + padding + hint + RESET if hint else ""
+        has_background = index == state.selected and selection_style not in {'arrow', 'arrow-accent', 'bar', 'bar-accent'}
+        if columns_header:
+            # Tables need one uniform highlight connecting every visible column.
+            row += hint_text
+            if has_background:
+                table_style = 'solid' if selection_style.startswith('fade') else selection_style
+                row = paint_selection(row, limit, theme, table_style)
+        else:
+            # Supporting hints stay on the normal canvas with their muted color.
+            if has_background:
+                row = paint_selection(row, limit, theme, selection_style)
+            row += hint_text
+        put(rows_top + offset, row)
     put(info_start, style("separator") + "─" * limit + RESET)
     if visible and state.selected in visible:
         for offset, line in enumerate(info[:info_count]):
@@ -152,3 +174,8 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
             query += (style("muted") if completion and cursor == len(text) else "") + block + after + RESET
         lines[-2:] = shortcut_footer(width, shortcuts, query=query, message=status, message_priority=status_priority, theme=theme)
     return ScreenFrame(lines, native, poster_row + 1, 0, poster_width, poster_height)
+
+
+def info_text_width(width, height, has_cover):
+    """The same cell reservation used when placing cover-adjacent detail rows."""
+    return max(1, width - (info_cover_size()[0] + 1 if has_cover and width >= 60 and height >= 26 else 0))

@@ -41,8 +41,7 @@ selected = run_view_session(flags, ui, session, poster_manager=manager, theme=AP
 finish(dict(selected=selected))
 """
     with Terminal(tmp_path, source, columns=140) as terminal:
-        terminal.until(b"2/9")
-        terminal.until(b"History")
-        terminal.send_after(b"Example", b"\x1b[A")
-        terminal.send_after(b"Other", b"\r")
+        terminal.until(b"2 results")
+        terminal.send_after(b"First", b"\x1b[A")
+        terminal.send_after(b"Second", b"\r")
         assert terminal.result() == {"selected": "history:other:two:sub"}

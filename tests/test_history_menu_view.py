@@ -121,14 +121,17 @@ def test_history_footer_context_is_common_plus_selected_entry_data():
     from media_cli.ui.view_presentation import ViewPresentation
     from media_cli.ui.view_session import ViewSession
 
-    view = build_history_view((entry(timestamp=60), entry(identity="two", provider="other", timestamp=120)),
-                              mode="All", total_count=2, now=180, incognito=True)
+    entries = (entry(timestamp=60), entry(identity="two", provider="other", timestamp=120))
+    entries[0]['show']['_metadata_updated_at'] = 60
+    entries[1]['show']['_metadata_updated_at'] = 120
+    view = build_history_view(entries, mode="All", total_count=2, now=180, incognito=True)
     presentation = ViewPresentation(ViewSession(view), SimpleNamespace(enabled=lambda: False))
     assert presentation._footer(item_id=view.items[0].id).context == (
-        "History", "INCOGNITO (READ-ONLY)", "Example", "Updated 2m ago",
+        "History", "INCOGNITO (READ-ONLY)", "Example",
     )
     assert "Other" in presentation.plain_details(view.items[1].id)[-1]
-    assert "Updated 1m ago" in presentation.plain_details(view.items[1].id)[-1]
+    assert view.items[0].activity == "Updated 2m ago"
+    assert view.items[1].activity == "Updated 1m ago"
     assert not any(action.id == "delete" for action in view.actions)
 
 
@@ -172,7 +175,7 @@ def test_history_information_uses_shared_metadata_colors():
     line = render_detail_lines(primary=fields.title, secondary=fields.secondary,
                                details=fields.metadata, width=160, theme=MINT_SCREEN_THEME)[2]
     assert "\033[38;5;114mFINISHED" in line
-    assert "\033[38;5;114mWatched" in line
+    assert "\033[38;5;240mWatched" in line
     assert "\033[38;5;240m • " in line
 
 

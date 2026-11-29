@@ -16,7 +16,7 @@ views = []
 loading = BackgroundLoadingStatus(LoadingTaskSpec('refresh', LoadingOwner('history', 0),
     'Refreshing 2 titles...', LoadingInteraction.BACKGROUND, LoadingPlacement.FOOTER,
     ActionBindings(()), delay=0), None, frame=lambda: '~')
-entries = [dict(show=dict(_id='one', _provider='example', name='Same title'),
+entries = [dict(show=dict(_id='one', _provider='example', name='Same title', _metadata_updated_at=140),
                 translation_type='sub', timestamp=140)]
 ui._view_positions = {('history',): SavedViewPosition('history:example:one:sub', 'Same', 0, 2, 'Active')}
 def read():

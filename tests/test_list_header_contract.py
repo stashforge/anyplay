@@ -4,6 +4,7 @@ from types import SimpleNamespace
 import pytest
 
 from media_cli.core.terminal import strip_ansi
+from media_cli.state.theme import MINT_SCREEN_THEME
 from media_cli.ui.screen_chrome import list_header_context
 
 
@@ -49,7 +50,7 @@ def test_structured_menu_children_inherit_provider_slot(monkeypatch, mode, child
     view = replace(view, screen_title=f'{mode} · {child}')
     session = SimpleNamespace(current=view, position=SimpleNamespace(active_tab_id=None))
     session_screen.session_screen_picker(SimpleNamespace(show_image=False), SimpleNamespace(tui_layout='top'),
-        view.prompt, [], session=session, view_presentation=SimpleNamespace())
+        view.prompt, [], session=session, view_presentation=SimpleNamespace(theme=MINT_SCREEN_THEME))
     assert captured['screen_title'] == f'{mode} · {child}'
     assert captured['badge'] == 'Senshi'
     assert captured['context'] == ''

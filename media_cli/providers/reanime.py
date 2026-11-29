@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import concurrent.futures
+from ..core.workers import DaemonExecutor
 import json
 import logging
 import re
@@ -518,7 +518,7 @@ class ReAnimeProvider(Provider):
         source_urls = []
 
         # 1. Resolve HLS hosters into quality variants.
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(servers), 4)) as executor:
+        with DaemonExecutor(max_workers=min(len(servers), 4)) as executor:
             hls_results = list(executor.map(self._resolve_flixcloud_hls, servers))
 
         for server, streams in zip(servers, hls_results, strict=False):
@@ -549,7 +549,7 @@ class ReAnimeProvider(Provider):
             })
 
         # 2. Concurrently resolve direct MKV download mirrors.
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(len(servers), 4)) as executor:
+        with DaemonExecutor(max_workers=min(len(servers), 4)) as executor:
             mkv_results = list(executor.map(self._resolve_direct_mkv, servers))
 
         for stream in mkv_results:

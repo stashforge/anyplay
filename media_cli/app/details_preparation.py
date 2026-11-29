@@ -47,6 +47,16 @@ def commit_details_transition(show: dict, prepared: PreparedDetails) -> None:
     # Preserve concurrent cover/metadata updates untouched by preparation.
     from ..core.snapshots import apply_snapshot_delta
     apply_snapshot_delta(show, prepared.original, prepared.show)
+    # Async catalogues may finish after the initial Details history patch.
+    # Persist only accepted date observations; never touch progress/activity.
+    key = '_episode_release_observations'
+    if key in show and show.get(key) != prepared.original.get(key):
+        from ..core.storage import is_incognito, patch_history_entry_show
+        if not is_incognito():
+            try:
+                patch_history_entry_show(show.get('_id'), None, show, fields=(key,))
+            except Exception:
+                _log.warning('Could not persist accepted release-date observations', exc_info=True)
 
 
 def prepare_title_refresh(show: dict, ttype: str) -> PreparedDetails:

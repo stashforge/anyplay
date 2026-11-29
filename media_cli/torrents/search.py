@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from concurrent.futures import ThreadPoolExecutor
+from ..core.workers import DaemonExecutor
 from collections.abc import Callable
 from email.utils import parsedate_to_datetime
 from typing import Any
@@ -328,7 +328,7 @@ def _hydrate_tsukihime(
         return index, parse_tsukihime_detail(item, detail)
 
     max_workers = min(6, len(targets))
-    with ThreadPoolExecutor(max_workers=max_workers) as executor:
+    with DaemonExecutor(max_workers=max_workers, max_pending=max_workers) as executor:
         for index, result in executor.map(hydrate, targets):
             hydrated[index] = result
     return hydrated
@@ -349,7 +349,7 @@ def _fetch_search_sources(
             _logger.debug("Torrent %s search failed for query=%r: %s", label, query, exc, exc_info=True)
             return default
 
-    with ThreadPoolExecutor(max_workers=3) as executor:
+    with DaemonExecutor(max_workers=3) as executor:
         tsukihime_future = executor.submit(fetch_tsukihime_search, query, cfg.limit, cfg.offset)
         csv_future = executor.submit(fetch_torrents_csv, query, cfg.limit, cfg.offset)
         nyaa_future = executor.submit(fetch_nyaa_rss, query, cfg.limit, cfg.offset)

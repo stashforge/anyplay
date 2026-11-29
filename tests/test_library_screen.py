@@ -42,7 +42,7 @@ def test_search_and_download_info_keep_genres_fourth_and_context_fifth():
         lines = list(map(strip_ansi, library_info_lines(show, 'sub', 80, context=context)))
         assert len(lines) == 5
         assert lines[3] == 'Comedy'
-        assert lines[4] == context
+        assert lines[4] == context.replace(" · ", "  ")
 
 
 def test_missing_cover_keeps_info_position_stable(monkeypatch):
@@ -155,7 +155,7 @@ def test_library_info_has_fixed_slots_and_theme_colors():
     assert plain[3] == "Action • Fantasy"
     assert lines[0].startswith("\033[38;5;253m")
     assert lines[1].startswith("\033[38;5;240m")
-    assert "\033[38;5;111mAIRING" in lines[2]
+    assert "\033[38;5;117mAIRING" in lines[2]
     show["englishName"] = "Another title"
     assert strip_ansi(library_info_lines(show, "sub", 90)[1]) == "Another title"
 
@@ -167,7 +167,7 @@ def test_cursor_rehidden_and_parked_after_native_cover(monkeypatch):
     from media_cli.ui.list_screen import ScreenFrame
     writes = []
     monkeypatch.setattr(screen_chrome, "borrow_terminal", lambda: nullcontext(SimpleNamespace(fileno=lambda: 123)))
-    monkeypatch.setattr(screen_chrome.os, "get_terminal_size", lambda fd: os.terminal_size((80, 24)))
+    monkeypatch.setattr(screen_chrome.os, "get_terminal_size", lambda fd=None: os.terminal_size((80, 24)))
     monkeypatch.setattr(screen_chrome.select, "select", lambda *args: ([123], [], []))
     monkeypatch.setattr(screen_chrome, "get_key", lambda fd: "CTRL_C")
     monkeypatch.setattr(screen_chrome, "write_terminal", writes.append)

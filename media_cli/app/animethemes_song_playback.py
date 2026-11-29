@@ -219,7 +219,14 @@ def create_song_menu(flags, ui, cfg, args, songs, selected, *, collection_id, se
                         _LOG.exception("Could not close the song player")
 
     interactive_download = not (getattr(flags, "plain_mode", False) or getattr(args, "no_tui", False))
-    controller = SongMenuController(songs, play, collection_id=collection_id, selected_index=selected,
+    from ..playback.selection import player_setting
+    from ..state.config import configured_player
+    def player_control():
+        return player_setting(getattr(args, "player", None), configured_player(cfg),
+                              lambda value: setattr(args, "player", value),
+                              termux=app_core.is_termux(), id="setting:player")
+
+    controller = SongMenuController(songs, play, player_control=player_control, collection_id=collection_id, selected_index=selected,
                                     session=session, quality=quality, download=download if interactive_download else None,
                                     downloaded=lambda row: bool(find_song_file(row, cfg)))
     return controller

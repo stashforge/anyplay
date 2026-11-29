@@ -51,7 +51,7 @@ _DETAILS_ACTION_PRIORITY = {
     "BINGE": 10, "EPISODES": 20,
     "TRACK_ONLY": 30, "UNTRACK": 30, "PROGRESS": 40,
     "STATUS": 50, "RATE": 60, "DOWNLOAD_MENU": 70,
-    "PLAYBACK_SETTINGS": 80, "MIRRORS": 90, "ANIME_SONGS": 115,
+    "PLAYBACK_SETTINGS": 80, "MIRRORS": 90, "ANIME_SONGS": 115, "WATCH_ORDER": 116,
     "CHANGE_MATCH": 110, "CHANGE_PROVIDER": 110, "LINK_ANILIST": 110,
     "RETRY_CATALOG": 120,
 }
@@ -140,7 +140,7 @@ def handle_action_menu_state(
 
     catalog_independent = {
         "PROGRESS", "STATUS", "RATE", "CHANGE_MATCH", "CHANGE_PROVIDER", "LINK_ANILIST",
-        "ANIME_SONGS", "PLAYBACK_SETTINGS", "RETRY_CATALOG", "REFRESH_TITLE",
+        "ANIME_SONGS", "WATCH_ORDER", "PLAYBACK_SETTINGS", "RETRY_CATALOG", "REFRESH_TITLE",
     }
 
     ms.total_eps = len(episode_ids) or ms.total_eps
@@ -581,6 +581,12 @@ def handle_action_menu_state(
             opts.append("Episodes")
             acts.append("EPISODES")
 
+        if not action_show.get("_torrent") and (app_core.get_show_mal_id(action_show, fetch_missing=False)
+                                               or app_core.get_show_anilist_id(action_show)):
+            opts.append("Watch order")
+            acts.append("WATCH_ORDER")
+            action_hints["Watch order"] = "related titles in release order"
+
         opts.append("OP/ED Songs")
         acts.append("ANIME_SONGS")
         action_hints["OP/ED Songs"] = "openings & endings for this title"
@@ -806,7 +812,7 @@ def handle_action_menu_state(
         image_key = f"{provider_id}:{identity}"
         submenu_actions = {
             "PROGRESS", "STATUS", "RATE", "CHANGE_MATCH", "CHANGE_PROVIDER", "LINK_ANILIST",
-            "EPISODES", "ANIME_SONGS", "MIRRORS", "DOWNLOAD_MENU", "PLAYBACK_SETTINGS",
+            "EPISODES", "ANIME_SONGS", "WATCH_ORDER", "MIRRORS", "DOWNLOAD_MENU", "PLAYBACK_SETTINGS",
         }
         choices = tuple(
             DetailsMenuOption(
@@ -860,7 +866,14 @@ def handle_action_menu_state(
 
         def controls():
             from .fullscreen_setting import fullscreen_control
-            controls = playback_toggle_controls(cfg, ms, on_download=download_changed, on_delete=delete_changed)
+            from ..playback.selection import player_setting
+            from ..state.config import configured_player
+            def player_changed(value):
+                args.player = value
+                app_core.set_action_feedback(action_show, f"Player: {value}")
+            controls = (player_setting(getattr(args, "player", None), configured_player(cfg), player_changed,
+                                       termux=app_core.is_termux()),)
+            controls += playback_toggle_controls(cfg, ms, on_download=download_changed, on_delete=delete_changed)
             if not app_core.is_termux():
                 controls += (fullscreen_control(app_core._ipc_player, "action:FULLSCREEN"),)
             return controls
@@ -1102,7 +1115,7 @@ def handle_action_menu_state(
     if getattr(ms, "_is_downloads", False) or action_show.get("_torrent"):
         from ..ui.library_info import library_info_lines
         details_presentation = {
-            "layout": cfg.get("tui_layout", "bottom"),
+            "layout": "top",
             "badge": provider_label(action_show),
             "info_fn": lambda _index, width: library_info_lines(action_show, ttype, width),
         }
@@ -1385,6 +1398,10 @@ def handle_action_menu_state(
     elif a == "EPISODES":
         ui.ep_prev_state = "DETAILS"
         return "EPISODE"
+
+    elif a == "WATCH_ORDER":
+        from .watch_order import open_watch_order
+        return open_watch_order(flags, ui, action_show, ms=ms, cfg=cfg, args=args, ttype=ttype)
 
     elif a == "ANIME_SONGS":
         from .animethemes import open_anime_songs

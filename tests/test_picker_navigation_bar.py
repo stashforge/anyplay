@@ -103,7 +103,8 @@ finish(picker_module.tui_pick(flags, ui, 'Scroll', [str(i) for i in range(20)],
 """
     with Terminal(tmp_path, script, rows=12, columns=80) as terminal:
         frame = terminal.until(b"\x1b[12;80H")
-        nav = [line for row, line in row_writes(frame) if row == 8][-1]
-        assert ("\u25b213" if reverse else "\u25bc13") in nav
+        result_rows = [line for _, line in row_writes(frame) if line.lstrip("❯ ").isdigit()]
+        assert len(result_rows) == 2
+        assert result_rows[0].lstrip("❯ ") == ("0" if reverse else "1")
         os.write(terminal.master, b"\x1b")
         assert terminal.result() == -2

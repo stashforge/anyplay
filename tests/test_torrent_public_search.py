@@ -89,3 +89,24 @@ def test_source_column_caps_long_names_without_truncating_details():
     assert [row['source'].text for row in rows] == ['knabe…', 'knaben', 'nyaa', 'yts', 'longp…']
     details = '\n'.join(strip_ansi(line) for line in information(shows[0], 120, MINT_SCREEN_THEME))
     assert 'knaben+nyaa+yts' in details
+
+
+def test_abandoned_torrent_indexes_do_not_hold_process_open():
+    import subprocess
+    import sys
+    from pathlib import Path
+    script = '''
+import threading
+from media_cli.torrents.public_search import search_public_torrents
+started = threading.Event()
+def fetch(*args):
+    started.set()
+    threading.Event().wait(60)
+threading.Thread(target=lambda: search_public_torrents('test', fetchers={'fake': fetch}), daemon=True).start()
+assert started.wait(1)
+print('EXIT_READY', flush=True)
+'''
+    result = subprocess.run([sys.executable, '-c', script], cwd=Path(__file__).resolve().parents[1],
+                            capture_output=True, text=True, timeout=3)
+    assert result.returncode == 0, result.stderr
+    assert 'EXIT_READY' in result.stdout

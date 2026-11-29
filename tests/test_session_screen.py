@@ -26,7 +26,7 @@ finish([first, second])
         assert terminal.output.count(b'FAKE_COVER_DATA') == 1
 
 
-@pytest.mark.parametrize('layout,movement', [('top', b'\x1b[B'), ('bottom', b'\x1b[A')])
+@pytest.mark.parametrize('layout,movement', [('top', b'\x1b[B'), ('bottom', b'\x1b[B')])
 def test_layout_places_source_first_at_leading_edge_and_moves_to_second(tmp_path, layout, movement):
     script = f'''
 ui.tui_layout = {layout!r}

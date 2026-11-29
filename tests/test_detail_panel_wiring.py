@@ -31,7 +31,7 @@ def test_structured_presenter_uses_shared_lines_with_exact_existing_output(monke
     after = presenter.details("a", width)
     assert after == before
     assert len(calls) == 1
-    assert calls[0] == dict(primary=values[0], secondary=values[1], details=values[2], width=width)
+    assert calls[0] == dict(primary=values[0], secondary=values[1], details=values[2], width=width, theme=presenter.theme)
     expected = tuple(
         f"{color}{truncate_display(sanitize_terminal_text(value), max(1, width - 1))}\033[0m"
         for color, value in zip(("\033[1;97m", "\033[38;5;248m", "\033[38;5;248m"), values, strict=True)

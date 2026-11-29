@@ -39,14 +39,15 @@ def play_local_video(path, player, *, termux, error):
             title,
         ]
     else:
-        chosen = "vlc" if player == "vlc" else "mpv"
+        from .selection import select_desktop_player
+        chosen = select_desktop_player(player)
         require_executable(chosen, "Local playback")
         command = [chosen, path]
 
     try:
         runtime = current_runtime()
         with runtime.suspend() if runtime is not None else nullcontext():
-            subprocess.run(command, check=False)
+            subprocess.run(command, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return True
     except Exception as exc:
         error(f"Could not open downloaded file: {exc}")

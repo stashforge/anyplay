@@ -16,6 +16,8 @@ class SearchHomeState:
     focus: int = 0  # input, History, Downloads, Providers
     history: tuple[str, ...] = ()
     history_index: int = -1
+    history_draft: str = ""
+    history_draft_cursor: int = 0
     menu: tuple = (("history", "History", "Continue watched titles"), ("downloads", "Downloads", "Play downloaded titles"), ("providers", "Providers", ""))
 
     def key(self, key: str) -> str | None:
@@ -25,29 +27,41 @@ class SearchHomeState:
             self.query = ""
             self.cursor = 0
             self.history_index = -1
+            self.history_draft = ""
+            self.history_draft_cursor = 0
             self.focus = 0
         elif key == "TAB":
             self.focus = (self.focus + 1) % (len(self.menu) + 1)
-        elif key == "BTAB":
+        elif key in ("SHIFT_TAB", "BTAB"):
             self.focus = (self.focus - 1) % (len(self.menu) + 1)
         elif key in ("UP", "DOWN"):
-            self.focus = 0
-            if self.history:
-                self.history_index = min(len(self.history) - 1, self.history_index + 1) if key == "UP" else max(-1, self.history_index - 1)
-                self.query = self.history[self.history_index] if self.history_index >= 0 else ""
-                self.cursor = len(self.query)
+            if self.focus:
+                self.focus = max(1, min(len(self.menu), self.focus + (-1 if key == "UP" else 1)))
+                return None
+            if self.history and (key == "UP" or self.history_index >= 0):
+                if self.history_index == -1:
+                    self.history_draft = self.query
+                    self.history_draft_cursor = self.cursor
+                self.history_index = min(len(self.history) - 1, self.history_index + 1) if key == "UP" else self.history_index - 1
+                if self.history_index >= 0:
+                    self.query = self.history[self.history_index]
+                    self.cursor = len(self.query)
+                else:
+                    self.query = self.history_draft
+                    self.cursor = min(len(self.query), self.history_draft_cursor)
         elif key == "ENTER":
             return ("search" if self.query.strip() else None) if self.focus == 0 else self.menu[self.focus - 1][0]
-        elif key == "LEFT":
+        elif key == "LEFT" and self.focus == 0:
             self.cursor = max(0, self.cursor - 1)
-        elif key == "RIGHT":
+        elif key == "RIGHT" and self.focus == 0:
             self.cursor = min(len(self.query), self.cursor + 1)
-        elif key == "HOME":
+        elif key == "HOME" and self.focus == 0:
             self.cursor = 0
-        elif key == "END":
+        elif key == "END" and self.focus == 0:
             self.cursor = len(self.query)
         elif key in ("BACKSPACE", "DELETE"):
             self.focus = 0
+            self.history_index = -1
             if key == "BACKSPACE" and self.cursor:
                 self.query = self.query[:self.cursor - 1] + self.query[self.cursor:]
                 self.cursor -= 1
@@ -55,6 +69,7 @@ class SearchHomeState:
                 self.query = self.query[:self.cursor] + self.query[self.cursor + 1:]
         elif len(key) == 1 and key.isprintable():
             self.focus = 0
+            self.history_index = -1
             self.query = self.query[:self.cursor] + key + self.query[self.cursor:]
             self.cursor += 1
         return None
@@ -149,7 +164,8 @@ def search_home_lines(state: SearchHomeState, provider: str, width: int, height:
     padding = max(0, inner - display_width(visible))
     put(row + 1, f"{accent}│ ❯{RESET} {visible}" + " " * padding + f"{accent}│{RESET}")
     put(row + 2, f"{accent}╰" + "─" * max(0, content_width - 2) + f"╯{RESET}")
-    put(row + 3, f"{faint}type to search · ↑↓ browse history{RESET}", centered=True)
+    navigation_hint = "type to search · ↑↓ browse history" if state.focus == 0 else "↑↓ move menu · type to search"
+    put(row + 3, f"{faint}{navigation_hint}{RESET}", centered=True)
 
     # Actions section: selection and descriptive text have separate roles.
     for focus, (_action, label, hint) in enumerate(state.menu, 1):
@@ -161,7 +177,7 @@ def search_home_lines(state: SearchHomeState, provider: str, width: int, height:
         put(row + offset, f"{pointer} {style}{label:<11}{RESET}{dim if selected else faint}{hint}{RESET}")
     put(row + 8, f"{dim}{sanitize_terminal_text(message)}{RESET}")
     if height >= 2:
-        shortcuts = (("enter", "search/open"), ("tab", "menu"), ("?", "help"), ("esc", "clear"), ("ctrl+c", "quit"))
+        shortcuts = (("enter", "search/open"), ("tab/shift+tab", "focus"), ("?", "help"), ("esc", "clear"), ("ctrl+c", "quit"))
         if width < 58:
             shortcuts = (("enter", "open"), ("tab", "menu"), ("esc", "clear"), ("^C", "quit"))
         if width < 44:
@@ -179,8 +195,8 @@ def run_search_home(state: SearchHomeState, provider: str, *, message: str = "",
         if value == "?" and not state.query:
             from .key_guide import show_key_guide
             from .input_result import KeyResult
-            show_key_guide((("Search", (("Enter", "Search or open focused item"), ("↑ / ↓", "Browse search history"),
-                ("Tab / Shift+Tab", "Focus search, History, Downloads or Providers"), ("← / →", "Move text cursor"),
+            show_key_guide((("Search", (("Enter", "Search or open focused item"), ("↑ / ↓ (input)", "Browse search history"), ("↑ / ↓ (menu)", "Move between menu items"),
+                ("Tab / Shift+Tab", "Cycle between search input and menu items"), ("← / →", "Move text cursor while input is focused"),
                 ("Esc", "Clear input"))), ("Everywhere", (("?", "Keyboard guide (when input is empty)"),
                 ("Ctrl+C", "Quit CLI")))))
             return KeyResult.CONSUMED
@@ -189,7 +205,7 @@ def run_search_home(state: SearchHomeState, provider: str, *, message: str = "",
         lambda width, height, elapsed: search_home_lines(
             state, provider, width, height, message=message, provider_type=provider_type,
             cursor_visible=int(elapsed / .5) % 2 == 0,
-            image=search_image_lines(image_config or {}, width, height),
+            image=search_image_lines(image_config or {}, width, height, background=True),
             image_width=search_image_width(image_config or {}, width),
         ), key,
     )

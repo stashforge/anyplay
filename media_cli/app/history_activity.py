@@ -42,10 +42,9 @@ def history_activity(entries, preferences, downloads, *, now=None):
         if seconds:
             label = entry.get('episode_label') or episode
             parts.append(f'Continue EP {label} · {seconds // 60:02}:{seconds % 60:02}')
-        else:
-            age = format_relative_time(entry.get('timestamp'), now=now)
-            if age:
-                parts.append(f'Last activity {age}')
+        age = format_relative_time(entry.get('timestamp'), now=now)
+        if age:
+            parts.append(f'Activity {age}')
         count = counts.get((provider, str(identity)), 0)
         if count:
             parts.append(f'{count} downloaded')

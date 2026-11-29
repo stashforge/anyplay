@@ -14,6 +14,7 @@ from media_cli.providers.animexin import AnimeXinProvider
     ("banner", "https://example.test/new-banner.jpg"), ("format", "ONA"),
     ("genres", ["Adventure"]), ("altNames", ["New alias"]),
     ("airedEnd", {"year": 2027, "month": 1, "day": 1}),
+    ("durationMinutes", 24), ("studios", ["Updated Studio"]), ("sourceMaterial", "LIGHT_NOVEL"),
 ])
 def test_changed_provider_fields_replace_existing_values(field, new_value):
     show = {"_id": "one", "_provider": "example", field: "Old" if not isinstance(new_value, list) else ["Old"]}
@@ -60,7 +61,7 @@ def test_refreshed_fields_survive_history_reload(patch_method, monkeypatch):
     storage.save_refreshed_history([dict(show=before, episode="1", translation_type="sub")])
     updated = deepcopy(before)
     fresh = dict(name="New", description="New", romajiName="New", genres=["New"], altNames=["New"],
-                 airedEnd={"year": 2027})
+                 airedEnd={"year": 2027}, durationMinutes=24, studios=["Studio"], sourceMaterial="LIGHT_NOVEL")
     apply_provider_metadata_to_history_show(updated, fresh)
     if patch_method == "show":
         storage.patch_history_entry_show("one", "sub", updated)

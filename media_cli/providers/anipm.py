@@ -107,7 +107,12 @@ def _title(record: Any) -> dict[str, Any] | None:
     name = record.get("title")
     anilist_id = _positive_id(record.get("anilistId"))
     mal_id = _positive_id(record.get("malId"))
-    if not isinstance(name, str) or not name.strip() or not (anilist_id or mal_id):
+    provider_id = anilist_id or (f"mal-{mal_id}" if mal_id else None)
+    # AniPM reserves high numeric IDs for catalogue-only and MAL-backed entries.
+    # They remain valid playback IDs, not AniList tracker identities.
+    if anilist_id and int(anilist_id) >= 800000000:
+        anilist_id = None
+    if not isinstance(name, str) or not name.strip() or not provider_id:
         return None
     episodes = record.get("episodes")
     episodes = episodes if isinstance(episodes, dict) else {}
@@ -119,7 +124,7 @@ def _title(record: Any) -> dict[str, Any] | None:
     return build_title(
         provider="anipm",
         provider_name="AniPM",
-        provider_id=anilist_id or f"mal-{mal_id}",
+        provider_id=provider_id,
         name=name,
         native_name=native,
         romaji_name=record.get("romaji"),

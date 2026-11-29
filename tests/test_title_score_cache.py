@@ -41,6 +41,8 @@ def test_metadata_changes_are_checked_after_title_score_is_cached(field, value, 
 
 def test_title_score_cache_has_a_fixed_size_limit():
     matching._cached_title_match_score.cache_clear()
-    for i in range(520):
+    limit = matching._cached_title_match_score.cache_info().maxsize
+    assert limit is not None and limit > 0
+    for i in range(limit + 8):
         matching.title_match_score([f'bounded score {i}'], [f'bounded score {i}'])
-    assert matching._cached_title_match_score.cache_info().currsize == 512
+    assert matching._cached_title_match_score.cache_info().currsize == limit

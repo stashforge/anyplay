@@ -21,12 +21,23 @@ class _AutomaticSelection(Exception):
 
 
 def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
+    theme = presentation.get("theme", MINT_SCREEN_THEME)
     saved = hooks.get("state")
     disabled = hooks.get("disabled_indices") or set()
     rows = ListSelection([(str(i), {"name": name}) for i, name in enumerate(options)], "",
                          selected=saved.selected_index if saved else 0,
-                         query=saved.query if saved else "", bottom=presentation.get("layout") != "top")
+                         query=saved.query if saved else "", bottom=False)
     from .navigation_tabs import tab_windows
+    for i in disabled:
+        if 0 <= i < len(rows.entries):
+            rows.entries[i][1]["disabled"] = True
+    from .row_layout import DEFAULT_ROW_INDENTATION, RowKind
+    indentation = hooks.get("row_indentation", DEFAULT_ROW_INDENTATION)
+    headings = hooks.get("heading_indices") or set()
+    for i, (_identity, meta) in enumerate(rows.entries):
+        meta["heading"] = i in headings
+        kind = RowKind.HEADING if i in headings else RowKind.DISABLED if i in disabled else RowKind.OPTION
+        meta["indentation"] = indentation.columns_for(kind)
     rows._tab_windows = tab_windows(ui)
     rows.scroll_start = saved.scroll if saved else 0
     marked = set(saved.marked_indices) if saved else set()
@@ -35,7 +46,6 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
     def visible():
         filter_fn = hooks.get("filter_fn")
         indices = filter_fn(rows.query, options) if filter_fn else list(range(len(options)))
-        indices = [i for i in indices if i not in disabled]
         reverse = bool(hooks.get("reverse_items", True))
         if not rows.bottom:
             reverse = not reverse
@@ -62,7 +72,7 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
                 live(rows.query)
         if hooks.get("exit_fn") and hooks["exit_fn"]():
             raise _Transition
-        available = rows.visible()
+        available = rows.selectable()
         if available and rows.selected not in available:
             rows.selected = available[0]
         auto = hooks.get("auto_select_single_when_done")
@@ -86,17 +96,17 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
         filter_error = filter_error_fn(rows.query) if filter_error_fn else ""
         if filter_error:
             from ..core.terminal import sanitize_terminal_text
-            status = role_prefix(MINT_SCREEN_THEME, "muted") + sanitize_terminal_text(filter_error) + RESET
+            status = role_prefix(theme, "muted") + sanitize_terminal_text(filter_error) + RESET
         filter_hint_fn = hooks.get("filter_hint_fn")
         field_hint = filter_hint_fn(rows.query) if rows.filtering and filter_hint_fn else ""
         if field_hint:
-            status = role_prefix(MINT_SCREEN_THEME, "muted") + field_hint + RESET
+            status = role_prefix(theme, "muted") + field_hint + RESET
         confirmation = presentation.get("confirmation_question")
         if confirmation:
             question = confirmation.rstrip()
             if not question.lower().endswith("y/n"):
                 question += " y/N"
-            status = role_prefix(MINT_SCREEN_THEME, "warning") + question + RESET
+            status = role_prefix(theme, "warning") + question + RESET
         shortcuts = presentation.get("shortcuts_fn", lambda _i: (("enter", "select"), ("↑↓", "move"), ("tab", "sub/dub"), ("/", "filter"), ("?", "help"), ("esc", "back")))(index)
         title, badge, context = list_header_context(
             presentation.get("screen_title", "Downloads · Details"),
@@ -110,13 +120,15 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
             table, cells = table_fn(width)
             for i, (_key, meta) in enumerate(rows.entries):
                 if i < len(cells):
-                    meta["render_name"] = lambda _focus, _space, i=i: table.render(cells[i], theme=MINT_SCREEN_THEME, query=paint_query)
-            columns_header = table.render({}, theme=MINT_SCREEN_THEME, header=True)
+                    meta["render_name"] = lambda _focus, _space, i=i: table.render(cells[i], theme=theme, query=paint_query)
+            columns_header = table.render({}, theme=theme, header=True)
         summary_fn = presentation.get("summary_fn")
         if summary_fn:
             context = summary_fn()
         with phase("details-panel"):
-            information = presentation["info_fn"](index, width) if index >= 0 else ()
+            from .list_screen import info_text_width
+            text_width = info_text_width(width, height, bool(poster or presentation.get("reserve_cover", False)))
+            information = presentation["info_fn"](index, text_width) if index >= 0 else ()
         with phase("frame-layout"):
             return list_screen_frame(rows, title, width=width, height=height, columns_header=columns_header,
                                      badge=badge, poster=poster, reserve_cover=presentation.get("reserve_cover", False), tabs=presentation.get("tabs", hooks.get("navigation_tabs")), summary_context=context,
@@ -126,7 +138,7 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
                                                  if rows.cursor == len(rows.query) and hooks.get('filter_completion_fn') else ''),
                                      status=status, status_priority=bool(confirmation) or (not ((filter_error or field_hint) and rows.filtering) and (presentation["status_priority"]() if callable(presentation.get("status_priority")) else bool(presentation.get("status_priority")))), summary_noun=presentation.get("summary_noun", "actions"),
                                      placeholder=hooks.get("filter_placeholder") or presentation.get("placeholder", "Filter actions…"), empty=presentation.get("empty", "No matching actions"),
-                                     shortcuts=shortcuts)
+                                     shortcuts=shortcuts, theme=theme)
     def key(key):
         if key in ("CTRL_C", "EOF", ""):
             return -5
@@ -159,21 +171,21 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
         if rows.filtering and (key in ("ESC", "LEFT", "RIGHT", "HOME", "END", "BACKSPACE", "DELETE", "CTRL_U") or (len(key) == 1 and key.isprintable())):
             rows.key(key)
             return None
-        if not rows.filtering and key == "q":
+        if not rows.filtering and key in ("q", "Q"):
             return -5
         if not rows.filtering:
             target = presentation.get("select_shortcuts", {}).get(key)
-            if target is not None and target in rows.visible():
+            if target is not None and target in rows.selectable():
                 rows.selected = target
                 key = "ENTER"
             else:
                 key = presentation.get("key_aliases", {}).get(key, key)
         if key == " " and hooks.get("multi_select") and not rows.filtering:
-            if rows.selected in rows.visible():
+            if rows.selected in rows.selectable():
                 marked.symmetric_difference_update({rows.selected})
             return None
         if key in ("PAGE_UP", "PAGE_DOWN"):
-            available = rows.visible()
+            available = rows.selectable()
             if available:
                 position = available.index(rows.selected) if rows.selected in available else 0
                 rows.selected = available[max(0, min(len(available) - 1, position + (-10 if key == "PAGE_UP" else 10)))]

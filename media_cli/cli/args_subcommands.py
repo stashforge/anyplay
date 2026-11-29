@@ -10,6 +10,7 @@ from .args_common import (
     _add_download_options,
     _add_plain_option,
     _add_mpv_window_option,
+    _add_player_option,
     _add_resume_options,
     _add_search_options,
     _anilist_target,
@@ -78,12 +79,7 @@ def add_downloads_subcommand(commands):
         help="Custom download directory to browse",
     )
     playback = downloads.add_argument_group("Playback options")
-    playback.add_argument(
-        "-p", "--player",
-        choices=["mpv", "rex", "mpvrx", "mpvrex", "vlc", "next"],
-        metavar="PLAYER",
-        help="Player: mpv, rex, mpvrx, vlc, next",
-    )
+    _add_player_option(playback)
     output = downloads.add_argument_group("Output options")
     output.add_argument("--cover", dest="cover", action="store_true", default=None, help="Show cover images")
     output.add_argument("--no-cover", dest="cover", action="store_false", help="Do not show cover images")
@@ -160,12 +156,7 @@ def add_animethemes_subcommand(commands):
     animethemes.set_defaults(animethemes="search")
     animethemes.add_argument("query", nargs="*", help="Anime, song, or artist to search")
     playback = animethemes.add_argument_group("Playback options")
-    playback.add_argument(
-        "-p", "--player",
-        choices=["mpv", "rex", "mpvrx", "mpvrex", "vlc", "next"],
-        metavar="PLAYER",
-        help="Player: mpv, rex, mpvrx, vlc, next",
-    )
+    _add_player_option(playback)
     global_options = animethemes.add_argument_group("Global options")
     _add_debug_option(global_options, suppress_default=True)
     _add_plain_option(global_options, suppress_default=True)
@@ -529,6 +520,7 @@ def register_all_subcommands(commands, search_provider=None):
     add_health_subcommand(commands)
     add_service_subcommand(commands)
     add_theme_subcommand(commands)
+    add_order_subcommand(commands)
 
 
 def add_service_subcommand(commands):
@@ -566,3 +558,17 @@ def add_theme_subcommand(commands):
     theme.add_argument("-h", "--help", action="help", help="Show this help message and exit")
     _add_debug_option(theme, suppress_default=True)
     return theme
+
+
+def add_order_subcommand(commands):
+    parser = commands.add_parser(
+        "order", help="Show anime release order from Chiaki",
+        usage=f"{APP_NAME} order <title|mal:id|anilist:id>",
+        description="Print franchise titles in original release order, without opening the TUI. Ambiguous title matches require an explicit ID.",
+        epilog=f"Examples:\n  {APP_NAME} order mal:1\n  {APP_NAME} order anilist:1\n  {APP_NAME} order cowboy bebop",
+        add_help=False, formatter_class=MinimalHelpFormatter)
+    _configure_help_parser(parser)
+    parser.add_argument("order_query", nargs='+', metavar="<query>", help="Anime title or prefixed database ID")
+    parser.add_argument("-h", "--help", action="help", help="Show this help message and exit")
+    _add_debug_option(parser, suppress_default=True)
+    return parser

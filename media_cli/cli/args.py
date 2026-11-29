@@ -12,6 +12,7 @@ from .args_common import (
     __version__,
     _add_anilist_options,
     _add_debug_option,
+    _add_player_option,
     _add_plain_option,
     _add_mpv_window_option,
     _configure_help_parser,
@@ -56,6 +57,7 @@ def build_command_parser(search_provider=None):
     _add_debug_option(global_options)
     _add_plain_option(global_options)
     _add_mpv_window_option(global_options)
+    _add_player_option(global_options)
 
     register_all_subcommands(commands, search_provider)
     for command_parser in commands.choices.values():
@@ -95,6 +97,13 @@ def parse_cli_args(argv=None):
     boundary = argv.index("--") if "--" in argv else len(argv)
     incognito = "--incognito" in argv[:boundary]
     argv = [arg for arg in argv[:boundary] if arg != "--incognito"] + argv[boundary:]
+    # Extract this session option before command detection. Subparser defaults
+    # must not erase a choice made before a command (including AniList search).
+    boundary = argv.index("--") if "--" in argv else len(argv)
+    player_parser = CLIParser(prog=APP_NAME, add_help=False)
+    _add_player_option(player_parser)
+    player_args, remaining = player_parser.parse_known_args(argv[:boundary])
+    argv = remaining + argv[boundary:]
     meaningful = [arg for arg in argv if arg != "--debug"]
 
     if meaningful[:2] == ["anilist", "search"]:
@@ -105,6 +114,8 @@ def parse_cli_args(argv=None):
         parser = build_anilist_search_parser()
         args = parser.parse_args(nested_argv)
         args.incognito = incognito
+        if player_args.player is not None:
+            args.player = player_args.player
         return args, parser
     parser = build_command_parser()
     search_provider = None
@@ -120,6 +131,8 @@ def parse_cli_args(argv=None):
             rest = [prefix + rest[0], *rest[1:]]
         else:
             rest = [prefix, *rest]
+        if player_args.player is not None:
+            rest.extend(["-p", player_args.player])
         parser._command_suggestion = shlex.join([APP_NAME, *argv[:command_index], "search", *rest])
     if command_index is not None and argv[command_index] == "search":
         # Skip option values so only the first query word can select a provider.
@@ -235,4 +248,6 @@ def parse_cli_args(argv=None):
     elif args.command == "logs":
         args.logs = True
     args.incognito = incognito or bool(getattr(args, "incognito", False))
+    if player_args.player is not None:
+        args.player = player_args.player
     return args, parser

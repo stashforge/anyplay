@@ -17,4 +17,4 @@ finish(run_view_session(flags, ui, session, poster_manager=manager))
 """
     with Terminal(tmp_path, script, rows=12) as terminal:
         terminal.send_after(b"\033[12;100H", b"\x1b[DX" + (b"\r" if query_input else b"\x1b"))
-        assert terminal.result() == ("matcXh" if query else "X")
+        assert terminal.result() == (("matcXh" if query else "X") if query_input else "")

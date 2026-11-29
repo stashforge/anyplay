@@ -35,6 +35,24 @@ class StyledText:
         return "".join(run.text for run in self.runs)
 
 
+@dataclass(frozen=True)
+class ResponsiveText(StyledText):
+    """Richest-first whole-line alternatives; base runs remain the compact fallback."""
+    variants: tuple[StyledText, ...] = ()
+
+    def __post_init__(self):
+        super().__post_init__()
+        if not isinstance(self.variants, tuple) or any(not isinstance(item, StyledText) for item in self.variants):
+            raise TypeError('ResponsiveText variants require StyledText values')
+
+
+def resolve_responsive_text(content, columns):
+    from ..core.terminal import display_width
+    if isinstance(content, ResponsiveText):
+        return next((item for item in content.variants if display_width(item.text) <= columns), StyledText(content.runs))
+    return content
+
+
 def fit_styled_text(content: StyledText, *, columns: int) -> StyledText:
     """Fit an exact cell budget while preserving run roles, without rendering."""
     if not isinstance(content, StyledText):
@@ -45,6 +63,7 @@ def fit_styled_text(content: StyledText, *, columns: int) -> StyledText:
         raise ValueError("fit_styled_text.columns must be nonnegative")
     if not columns:
         return StyledText(())
+    content = resolve_responsive_text(content, columns)
     text = "".join(run.text for run in content.runs)
     bounded = truncate_display(text, columns)
     if bounded == text:

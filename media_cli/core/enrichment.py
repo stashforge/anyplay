@@ -18,9 +18,9 @@ def _merge_anilist_into_provider(provider_show, anilist_show):
     provider_show["_allanime_name"] = provider_show.get("name")
     provider_show["_display_name"] = anilist_show.get("name") or provider_show.get("name")
     provider_show["_display_english_name"] = anilist_show.get("englishName") or provider_show.get("englishName")
-    provider_show["_anilist_list"] = anilist_show.get("_anilist_list")
-    provider_show["_anilist_progress"] = anilist_show.get("_anilist_progress")
-    provider_show["_anilist_score"] = anilist_show.get("_anilist_score")
+    for field in ("_anilist_list", "_anilist_progress", "_anilist_score"):
+        if field in anilist_show:
+            provider_show[field] = anilist_show[field]
 
     match_source = provider_show.get("_match_source") or "fuzzy"
     provider_show["anilistMatch"] = {
@@ -38,13 +38,21 @@ def _merge_anilist_into_provider(provider_show, anilist_show):
         provider_show["_next_airing_time"] = anilist_show["_next_airing_time"]
         provider_show["_next_airing_at"] = anilist_show.get("_next_airing_at")
 
+    if "relations" in anilist_show:
+        provider_show["relations"] = anilist_show["relations"]
+
     # Additive metadata merging
     for field in ("thumbnail", "score", "genres", "episodeCount", "airedStart",
-                  "airedEnd", "season", "status", "type", "format", "description"):
+                  "airedEnd", "season", "status", "type", "format", "description", "durationMinutes", "studios", "sourceMaterial"):
         provider_val = provider_show.get(field)
         al_val = anilist_show.get(field)
         if (not provider_val or provider_val == "Unknown" or provider_val == []) and al_val:
             provider_show[field] = al_val
+
+    if isinstance(provider_show.get('season'), dict) and isinstance(anilist_show.get('season'), dict):
+        for key, value in anilist_show['season'].items():
+            if value and not provider_show['season'].get(key):
+                provider_show['season'][key] = value
 
     if anilist_show.get("status"):
         provider_show["_anilist_status"] = anilist_show["status"]
@@ -78,7 +86,22 @@ def _merge_anilist_into_provider(provider_show, anilist_show):
 
     return provider_show
 
-def enrich_provider_results_fast(results, fuzzy_anilist_results=None):
+def _provider_tracker_ids(show):
+    """Explicit tracker IDs only; never treat a provider-local ID as a tracker ID."""
+    def positive(value):
+        text = str(value or '')
+        return text if text.isdecimal() and int(text) > 0 else None
+    return (positive(show.get('aniListId') or show.get('_anilist_id')),
+            positive(show.get('malId') or show.get('myanimelist_id')))
+
+
+def _needs_search_metadata(show, include_relations=False):
+    relations = show.get('relations')
+    has_relations = isinstance(relations, dict) and isinstance(relations.get('edges'), (list, tuple))
+    return not title_metadata_complete(show) or (include_relations and not has_relations)
+
+
+def enrich_provider_results_fast(results, fuzzy_anilist_results=None, *, include_relations=False):
     """
     Fast in-memory matching pass. Matches provider results against the AniList search results
     already in RAM without making any extra network calls.
@@ -138,9 +161,7 @@ def enrich_provider_results_fast(results, fuzzy_anilist_results=None):
             s["_match_source"] = match_source
             to_save.append((s, matched))
             _merge_anilist_into_provider(s, matched)
-        elif not title_metadata_complete(s) and (
-            s.get("aniListId") or s.get("_anilist_id") or s.get("malId") or s.get("myanimelist_id")
-        ):
+        elif _needs_search_metadata(s, include_relations) and any(_provider_tracker_ids(s)):
             unmatched_shows_with_ids.append(s)
 
     if to_save:
@@ -149,24 +170,31 @@ def enrich_provider_results_fast(results, fuzzy_anilist_results=None):
     return results, unmatched_shows_with_ids
 
 
-def enrich_provider_results_background(unmatched_shows, token="", on_updated_callback=None):
+def enrich_provider_results_background(unmatched_shows, token="", on_updated_callback=None, *, include_relations=False):
     """
     Background worker that quietly backfills AniList metadata for shows whose IDs
     were not present in the initial query results.
     """
-    unmatched_shows = [show for show in (unmatched_shows or ()) if not title_metadata_complete(show)]
+    unmatched_shows = [show for show in (unmatched_shows or ()) if _needs_search_metadata(show, include_relations)]
     if not unmatched_shows:
         return
 
-    al_ids = [s.get("aniListId") for s in unmatched_shows if s.get("aniListId")]
-    mal_ids = [s.get("malId") for s in unmatched_shows if s.get("malId")]
+    identities = [_provider_tracker_ids(show) for show in unmatched_shows]
+    al_ids = list(dict.fromkeys(al for al, mal in identities if al))
+    mal_ids = list(dict.fromkeys(mal for al, mal in identities if mal and not al))
 
     if not al_ids and not mal_ids:
         return
 
     try:
-        exact_matches = fetch_anilist_by_ids(token or "", anilist_ids=al_ids, mal_ids=mal_ids)
-        if not exact_matches:
+        mal_matches = []
+        if include_relations:
+            from .franchise_metadata import fetch_parallel_metadata
+            all_mal_ids = list(dict.fromkeys(mal for al, mal in identities if mal))
+            exact_matches, mal_matches = fetch_parallel_metadata(al_ids, mal_ids, all_mal_ids, token, fetch_anilist_by_ids)
+        else:
+            exact_matches = fetch_anilist_by_ids(token or "", anilist_ids=al_ids, mal_ids=mal_ids)
+        if not exact_matches and not mal_matches:
             return
 
         by_al = {str(m["_id"]): m for m in exact_matches if m.get("_id")}
@@ -176,16 +204,27 @@ def enrich_provider_results_background(unmatched_shows, token="", on_updated_cal
         updated = False
         for s in unmatched_shows:
             matched = None
-            if s.get("aniListId") and str(s["aniListId"]) in by_al:
-                matched = by_al[str(s["aniListId"])]
-            elif s.get("malId") and str(s["malId"]) in by_mal:
-                matched = by_mal[str(s["malId"])]
+            al_id, mal_id = _provider_tracker_ids(s)
+            if al_id:
+                matched = by_al.get(al_id)
+            elif mal_id:
+                matched = by_mal.get(mal_id)
 
-            if matched:
+            if matched and not anilist_match_contradiction(s, matched):
                 s["_match_source"] = "id"
                 to_save.append((s, matched))
                 _merge_anilist_into_provider(s, matched)
                 updated = True
+            elif not matched and include_relations and mal_id:
+                fallback = next((row for row in mal_matches if str(row.get('malId')) == mal_id), None)
+                if fallback:
+                    # MAL identity stays MAL: never manufacture an AniList match or progress.
+                    for field in ('relations', 'airedStart', 'description', 'genres', 'episodeCount',
+                                  'englishName', 'nativeName', 'type', 'score', 'airedEnd', 'durationMinutes', 'studios', 'sourceMaterial', 'season'):
+                        if fallback.get(field) and not s.get(field):
+                            s[field] = fallback[field]
+                    s['_franchise_source'] = 'tenrai'
+                    updated = True
 
         if to_save:
             save_source_anilist_matches(to_save)
@@ -386,7 +425,7 @@ def enrich_show_if_missing(show: dict) -> bool:
                     show_id, None, show,
                     fields=(
                         "description", "genres", "banner", "format", "type", "score",
-                        "status", "season", "airedStart", "airedEnd", "thumbnail",
+                        "status", "season", "airedStart", "airedEnd", "durationMinutes", "studios", "sourceMaterial", "thumbnail",
                         "englishName", "romajiName", "nativeName", "altNames", "preferredAltName", "aniListId", "malId",
                         "anilistMatch", "_next_airing_ep", "_next_airing_at", "_next_airing_time",
                         "_anilist_score", "_title_enriched", "_enrichment_attempted",

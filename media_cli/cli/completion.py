@@ -5,11 +5,13 @@ from pathlib import Path
 
 from ..constants import APP_NAME
 from ..state.theme_catalog import THEME_NAMES
+from ..state.config import DEFAULT_CONFIG, CONFIG_CHOICES, CONFIG_MINIMUMS
+from ..ui.selection_style import STYLES as SELECTION_STYLES
 from ..provider_manifest import available_provider_metadata
 
 BASE_COMMANDS = (
     "search", "downloads", "anilist", "history", "continue",
-    "auth", "companion", "providers", "completion", "config", "logs", "health", "service", "theme",
+    "auth", "companion", "providers", "completion", "config", "logs", "health", "service", "theme", "order",
 )
 ANILIST_LISTS = (
     "airing", "watching", "planning", "completed", "dropped", "paused", "rewatching",
@@ -33,7 +35,7 @@ SEARCH_PROVIDERS = PROVIDERS + ("animethemes",)
 PROVIDER_PREFIXES = tuple(provider + ":" for provider in SEARCH_PROVIDERS)
 COMMANDS = BASE_COMMANDS
 
-ROOT_OPTIONS = ("--incognito", "-h", "--help", "-v", "--version", "--debug", "--plain", "--no-tui")
+ROOT_OPTIONS = ("-p", "--player", "--incognito", "-h", "--help", "-v", "--version", "--debug", "--plain", "--no-tui")
 
 SEARCH_OPTIONS = (
     "-e", "--episode", "-q", "--quality", "--dub", "--sub", "-b", "--binge",
@@ -82,17 +84,78 @@ COMPLETION_OPTIONS = ("install", "--debug", "--plain", "--no-tui", "-h", "--help
 CONFIG_ACTIONS = ("set", "get")
 CONFIG_OPTIONS = ("set", "get", "--expanded", "-e", "--editor", "--debug", "--plain", "--no-tui", "-h", "--help")
 LOGS_OPTIONS = ("--tail", "--debug", "--plain", "--no-tui", "-h", "--help")
-CONFIG_KEYS = (
-    "quality", "translation_type", "player", "provider", "title_language",
-    "disabled_providers",
-    "download_dir", "auto_download_next", "auto_delete_watched", "auto_delete_buffer",
-    "binge", "sync", "anilist_token", "anilist_sort", "anilist_sort_reverse",
-    "cover", "details_cover", "spinner", "aniskip", "auto_skip",
-    "download_sub_langs", "download_audio_langs",
-    "torrent_fallback", "torrent_search_limit", "torrent_min_seeders",
-    "torrent_hydrate_top", "torrent_prefer_size", "torrent_allow_unknown_seeders",
-    "log_max_bytes", "log_backup_count",
-)
+CONFIG_KEYS = tuple(DEFAULT_CONFIG)
+CONFIG_KEY_SUGGESTIONS = tuple(dict.fromkeys((*CONFIG_KEYS, *(key.replace('_', '-') for key in CONFIG_KEYS))))
+CONFIG_VALUES = {
+    **{key: ('true', 'false') for key, value in DEFAULT_CONFIG.items() if isinstance(value, bool)},
+    **{key: tuple(dict.fromkeys((str(value), str(CONFIG_MINIMUMS[key]))))
+       for key, value in DEFAULT_CONFIG.items() if type(value) is int},
+    **CONFIG_CHOICES,
+    'selection_style': SELECTION_STYLES,
+    'quality': QUALITIES,
+    'provider': tuple(dict.fromkeys((*PROVIDERS, 'anilist', 'animethemes'))),
+}
+
+
+def _bash_config_completion():
+    cases = '\n'.join(f'            {key}) COMPREPLY=( $(compgen -W "{_words(values)}" -- "$cur") ) ;;'
+                      for key, values in CONFIG_VALUES.items())
+    return r'''    if [[ "$cmd" == config ]]; then
+        if [[ $COMP_CWORD -eq 3 && ( "${COMP_WORDS[2]}" == set || "${COMP_WORDS[2]}" == get ) ]]; then
+            COMPREPLY=( $(compgen -W "@KEYS@" -- "$cur") )
+            return 0
+        fi
+        if [[ $COMP_CWORD -eq 4 && "${COMP_WORDS[2]}" == set ]]; then
+            local config_key="${COMP_WORDS[3]//-/_}"
+            case "$config_key" in
+@CASES@
+                download_dir) COMPREPLY=( $(compgen -d -- "$cur") ) ;;
+                search_image_path) COMPREPLY=( $(compgen -f -- "$cur") ) ;;
+                editor) COMPREPLY=( $(compgen -c -- "$cur") ) ;;
+            esac
+            return 0
+        fi
+    fi
+'''.replace('@KEYS@', _words(CONFIG_KEY_SUGGESTIONS)).replace('@CASES@', cases)
+
+
+def _zsh_config_completion():
+    cases = '\n'.join(f"          {key}) compadd -- {_words(values)} ;;" for key, values in CONFIG_VALUES.items())
+    return r'''    if [[ $CURRENT -eq 4 && ( "$words[3]" == set || "$words[3]" == get ) ]]; then
+      compadd -- @KEYS@
+    elif [[ $CURRENT -eq 5 && "$words[3]" == set ]]; then
+      local config_key="${words[4]//-/_}"
+      case "$config_key" in
+@CASES@
+          download_dir) _files -/ ;;
+          search_image_path) _files ;;
+          editor) _command_names ;;
+          *) _message 'configuration value' ;;
+      esac
+    else
+      _arguments '*:: :((@OPTIONS@))'
+    fi'''.replace('@KEYS@', _words(CONFIG_KEY_SUGGESTIONS)).replace('@CASES@', cases).replace('@OPTIONS@', _words(CONFIG_OPTIONS))
+
+
+def _fish_config_completion():
+    helper = '__' + APP_NAME.replace('-', '_') + '_config_arg'
+    lines = [f'''function __{APP_NAME.replace('-', '_')}_is_command
+    set -l words (commandline -opc)
+    test (count $words) -ge 2; and test \"$words[2]\" = \"$argv[1]\"
+end''', f'''function {helper} --argument-names position
+    set -l words (commandline -opc)
+    test (count $words) -eq $position; and test "$words[2]" = config; and contains -- "$words[3]" set get
+end''',
+             f"complete -c {APP_NAME} -f -n '{helper} 3' -a '{_words(CONFIG_KEY_SUGGESTIONS)}'",
+             f"complete -c {APP_NAME} -f -n '{helper} 4'"]
+    for key, values in CONFIG_VALUES.items():
+        condition = f"{helper} 4; and test (commandline -opc)[3] = set; and contains -- (commandline -opc)[4] {key} {key.replace('_', '-')}"
+        lines.append(f"complete -c {APP_NAME} -f -n '{condition}' -a '{_words(values)}'")
+    for key, action in [('download_dir', "-a '(__fish_complete_directories)'"),
+                        ('search_image_path', '-F'), ('editor', "-a '(__fish_complete_command)' ")]:
+        condition = f"{helper} 4; and test (commandline -opc)[3] = set; and contains -- (commandline -opc)[4] {key} {key.replace('_', '-')}"
+        lines.append(f"complete -c {APP_NAME} -n '{condition}' {action}")
+    return lines
 
 
 def _words(values):
@@ -119,6 +182,7 @@ def bash_completion():
         return 0
     fi
 
+    {_bash_config_completion()}
     case "$prev" in
         -q|--quality)
             COMPREPLY=( $(compgen -W "{_words(QUALITIES)}" -- "$cur") )
@@ -155,66 +219,6 @@ def bash_completion():
         token)
             if [[ "$cmd" == "auth" ]]; then
                 COMPREPLY=( $(compgen -W "{_words(AUTH_OPTIONS)}" -- "$cur") )
-                return 0
-            fi
-            ;;
-        set|get)
-            if [[ "$cmd" == "config" ]]; then
-                COMPREPLY=( $(compgen -W "{_words(CONFIG_KEYS)}" -- "$cur") )
-                return 0
-            fi
-            ;;
-        quality)
-            if [[ "$cmd" == "config" ]]; then
-                COMPREPLY=( $(compgen -W "{_words(QUALITIES)}" -- "$cur") )
-                return 0
-            fi
-            ;;
-        translation_type)
-            if [[ "$cmd" == "config" ]]; then
-                COMPREPLY=( $(compgen -W "{_words(TRANSLATION_TYPES)}" -- "$cur") )
-                return 0
-            fi
-            ;;
-        player)
-            if [[ "$cmd" == "config" ]]; then
-                COMPREPLY=( $(compgen -W "{_words(PLAYERS)}" -- "$cur") )
-                return 0
-            fi
-            ;;
-        provider)
-            if [[ "$cmd" == "config" ]]; then
-                COMPREPLY=( $(compgen -W "{_words(PROVIDERS)}" -- "$cur") )
-                return 0
-            fi
-            ;;
-        download_dir)
-            if [[ "$cmd" == "config" ]]; then
-                COMPREPLY=( $(compgen -d -- "$cur") )
-                return 0
-            fi
-            ;;
-        binge|sync|cover|details_cover|aniskip|auto_skip|auto_download_next|auto_delete_watched|anilist_sort_reverse)
-            if [[ "$cmd" == "config" ]]; then
-                COMPREPLY=( $(compgen -W "{_words(BOOLEANS)}" -- "$cur") )
-                return 0
-            fi
-            ;;
-        spinner)
-            if [[ "$cmd" == "config" ]]; then
-                COMPREPLY=( $(compgen -W "{_words(SPINNERS)}" -- "$cur") )
-                return 0
-            fi
-            ;;
-        anilist_sort)
-            if [[ "$cmd" == "config" ]]; then
-                COMPREPLY=( $(compgen -W "{_words(ANILIST_SORTS)}" -- "$cur") )
-                return 0
-            fi
-            ;;
-        title_language)
-            if [[ "$cmd" == "config" ]]; then
-                COMPREPLY=( $(compgen -W "romaji english native" -- "$cur") )
                 return 0
             fi
             ;;
@@ -265,6 +269,9 @@ def bash_completion():
         health)
             COMPREPLY=( $(compgen -W "reports report latest all anipm reanime anikoto animepahe anidb anizone animegg gotaku animexin lucifer animekhor movies torrent animethemes --seed --verify catalogue extraction http mpv --translation sub dub both --delete --help --debug --plain" -- "$cur") )
             ;;
+        order)
+            COMPREPLY=( $(compgen -W "mal: anilist: --help --debug" -- "$cur") )
+            ;;
         providers)
             COMPREPLY=( $(compgen -W "{_words(PROVIDERS_OPTIONS)}" -- "$cur") )
             ;;
@@ -288,6 +295,7 @@ def zsh_completion():
 
 local -a commands
 commands=(
+  'order:Show anime release order'
   'search:Search and watch anime'
   'downloads:Browse downloaded episodes'
   'anilist:Browse or search AniList'
@@ -305,6 +313,9 @@ commands=(
 )
 
 case $words[2] in
+  order)
+    _arguments '*:: :((mal\\: anilist\\: --help --debug))'
+    ;;
   health)
     _arguments '*:: :((reports report latest all anipm reanime anikoto animepahe anidb anizone animegg gotaku animexin lucifer animekhor movies torrent animethemes --seed --verify catalogue extraction http mpv --translation sub dub both --delete --help --debug --plain))'
     ;;
@@ -338,7 +349,7 @@ case $words[2] in
     _arguments '*:: :(({_words(SHELLS)} {_words(COMPLETION_OPTIONS)}))'
     ;;
   config)
-    _arguments '*:: :(({_words(CONFIG_OPTIONS)}))'
+{_zsh_config_completion()}
     ;;
   logs)
     _arguments '*:: :(({_words(LOGS_OPTIONS)}))'
@@ -364,7 +375,7 @@ esac
 
 
 def fish_completion():
-    lines = [f"# {APP_NAME} fish completion"]
+    lines = [f"# {APP_NAME} fish completion", f"complete -e -c {APP_NAME}", *_fish_config_completion()]
     for command in COMMANDS:
         lines.append(
             f"complete -c {APP_NAME} -n '__fish_use_subcommand' -a {command}"
@@ -383,6 +394,7 @@ def fish_completion():
             "'__fish_seen_subcommand_from auth' -a "
             f"{item}"
         )
+    lines.append(f"complete -c {APP_NAME} -n '__fish_seen_subcommand_from order' -a 'mal: anilist: --help --debug'")
     lines.append(f"complete -c {APP_NAME} -n '__fish_seen_subcommand_from theme; and not __fish_seen_subcommand_from list preview' -a 'list preview --help'")
     lines.append(f"complete -c {APP_NAME} -n '__fish_seen_subcommand_from theme; and __fish_seen_subcommand_from preview' -a '{_words(THEME_NAMES)}'")
     for item in SERVICE_ACTIONS:
@@ -408,7 +420,7 @@ def fish_completion():
     for item in CONFIG_ACTIONS:
         lines.append(
             f"complete -c {APP_NAME} -n "
-            "'__fish_seen_subcommand_from config' -a "
+            "'__fish_seen_subcommand_from config; and test (count (commandline -opc)) -eq 2' -a "
             f"{item}"
         )
     for item in PROVIDERS:
@@ -441,9 +453,15 @@ def fish_completion():
         for option in options:
             lines.append(
                 f"complete -c {APP_NAME} -n "
-                f"'__fish_seen_subcommand_from {command}' -a {option}"
+                f"'__fish_seen_subcommand_from {command}"
+                + ("; and test (count (commandline -opc)) -eq 2" if command == "config" else "")
+                + f"' -a {option}"
             )
-    return "\n".join(lines) + "\n"
+    script = "\n".join(lines) + "\n"
+    for command in COMMANDS:
+        script = script.replace(f'__fish_seen_subcommand_from {command};', f'__{APP_NAME.replace("-", "_")}_is_command {command};')
+        script = script.replace(f"__fish_seen_subcommand_from {command}'", f"__{APP_NAME.replace('-', '_')}_is_command {command}'")
+    return script
 
 
 def generate_completion(shell):

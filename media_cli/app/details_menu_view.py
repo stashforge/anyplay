@@ -8,6 +8,7 @@ from typing import Any
 
 from ..core.terminal import sanitize_terminal_text
 from ..domain.metadata import genre_text
+from ..domain.episode_dates import with_latest_episode_date
 from ..ui.footer import Footer, FooterStatus, StatusKind
 from ..ui.help import picker_help
 from ..ui.poster import PosterManager
@@ -74,6 +75,7 @@ def build_details_menu_view(
         (ImageSpec(image_key, "available", url) if url else ImageSpec(image_key, "unavailable")) if show_cover else None
     )
     from ..ui.torrent_results import information_content
+    from ..ui.responsive_metadata import with_production_context
     return ViewSpec(
         view_id,
         "Select action",
@@ -81,7 +83,7 @@ def build_details_menu_view(
         screen_title=" · ".join(part for part in ((context[0] if context else ""), "Details") if part),
         screen_badge=sanitize_terminal_text(provider_label(show, include_unlinked=True)),
         extra_details=sanitize_terminal_text(genre_text(show)),
-        info_context=sanitize_terminal_text(provider_label(show, include_unlinked=True)),
+        info_context=with_production_context(sanitize_terminal_text(with_latest_episode_date(provider_label(show, include_unlinked=True), show, ttype)), show),
         info_lines=information_content(show) if show.get("_torrent") else (),
         details=build_show_detail_lines(show, ttype, local_only=local_only),
         image=image,

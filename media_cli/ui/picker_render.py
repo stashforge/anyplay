@@ -20,12 +20,44 @@ def loading_frame(style=None):
     return spinner_frame(style)
 
 
+_osc_reply = bytearray()
+
+
+def _read_osc_report(descriptor):
+    deadline = time.monotonic() + .05
+    while select.select([descriptor], [], [], max(0, deadline - time.monotonic()))[0]:
+        byte = os.read(descriptor, 1)
+        if not byte:
+            break
+        if byte == b'\x03':
+            _osc_reply.clear()
+            return 'CTRL_C'
+        if len(_osc_reply) < 256:
+            _osc_reply.extend(byte)
+        else:
+            # Keep only the tail needed to recognize ST after an oversized report.
+            _osc_reply[:] = b'\x1b]invalid;' + _osc_reply[-1:] + byte
+        if byte == b'\x07' or _osc_reply.endswith(b'\x1b\\'):
+            from .terminal_background import accept_report
+            accept_report(bytes(_osc_reply))
+            _osc_reply.clear()
+            break
+        if time.monotonic() >= deadline:
+            break
+    return 'TERMINAL_REPORT'
+
+
 def get_key(descriptor):
+    if _osc_reply:
+        return _read_osc_report(descriptor)
     char = os.read(descriptor, 1)
     if char == b"\x1b":
         deadline = time.monotonic() + .05
         if select.select([descriptor], [], [], .025)[0]:
             second = os.read(descriptor, 1)
+            if second == b"]":
+                _osc_reply.extend(char + second)
+                return _read_osc_report(descriptor)
             if second in (b"[", b"O"):
                 rest = b""
                 while len(rest) < 32:

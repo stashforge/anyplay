@@ -68,6 +68,7 @@ class SearchResultsController:
             auto_single=auto_single,
             badges=tuple(badges),
         )
+        self._item_cache = {}
         self._published = self._read("")
         self.session = ViewSession(self._published, self._handle_event)
 
@@ -80,6 +81,7 @@ class SearchResultsController:
         return build_search_results_view(
             tuple(self._get_results()),
             **self._options,
+            item_cache=self._item_cache,
             loading=not self._done,
             message=message,
             error=self._get_error() or self._ui.search_error,
@@ -172,7 +174,7 @@ def run_search_results(flags, ui, *, restore_position=True, presentation=None, *
 
             from ..provider_manifest import PROVIDER_REGISTRY
             screen = dict(presentation, screen_title="Results · " + options["query"], badge=" · ".join((options["provider_name"], *options.get("badges", ()))),
-                          layout="top" if options["provider_id"] == "torrent" else presentation.get("layout", "bottom"),
+                          layout="top",
                           reserve_cover=bool(flags.show_image and PROVIDER_REGISTRY.get(options["provider_id"], {}).get("cover_images", True)),
                           context="", summary_noun="results", placeholder="Filter titles…", empty="No matching titles",
                           info_fn=information, status_fn=status,

@@ -10,7 +10,7 @@ from ..state.theme import MINT_SCREEN_THEME
 
 def run_library_picker(flags, ui, options, *, presentation, live_fn, header_fn, top_header_fn,
                        select_fn, delete_fn, can_delete_fn, info_fn, item_key_fn, delete_prompt):
-    state = ListSelection([(str(i), {"name": name}) for i, name in enumerate(options)], "", bottom=presentation.get("layout") != "top")
+    state = ListSelection([(str(i), {"name": name}) for i, name in enumerate(options)], "", bottom=False)
     confirming = False
     ready = False
     status_override = ""
@@ -115,7 +115,8 @@ def run_library_picker(flags, ui, options, *, presentation, live_fn, header_fn, 
                 info_fn(state.selected)
                 return KeyResult.CONSUMED
             return None
-        return state.key(key)
+        result = state.key(key)
+        return -5 if result == -2 else result
 
     try:
         return run_framed_screen(render, key)

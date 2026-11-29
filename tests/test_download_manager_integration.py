@@ -1153,7 +1153,7 @@ def test_download_manager_owns_resize_signal_while_running(monkeypatch):
             return None
 
         def getch(self):
-            return ord("q")
+            return 27
 
         def addstr(self, *args):
             return None
@@ -1210,7 +1210,7 @@ def test_download_manager_reads_real_terminal_size_on_resize(monkeypatch):
     monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(sys.stdin, "fileno", lambda: 0)
 
-    assert download_manager._current_terminal_size(DummyScreen()) == (41, 132)
+    assert download_manager._current_terminal_size(DummyScreen()) == (41, 120)
 
 
 def test_download_manager_alt_d_returns_to_cli(monkeypatch):
@@ -1365,7 +1365,7 @@ def test_download_manager_repaints_after_exit_dialog_cancel(monkeypatch):
 
     class DummyScreen:
         def __init__(self):
-            self.keys = [3, ord("q")]
+            self.keys = [3, 27]
             self.erase_count = 0
 
         def getmaxyx(self):
@@ -1807,7 +1807,7 @@ def test_download_manager_does_not_erase_whole_screen_each_tick(monkeypatch):
     class DummyScreen:
         def __init__(self):
             self.erase_count = 0
-            self.keys = [-1, -1, ord("q")]
+            self.keys = [-1, -1, 27]
 
         def getmaxyx(self):
             return (24, 80)
@@ -1857,7 +1857,7 @@ def test_download_manager_does_not_erase_whole_screen_each_tick(monkeypatch):
     assert screen.erase_count <= 1
 
 
-def test_download_manager_q_dismisses_idle_nonstandalone_manager(monkeypatch):
+def test_download_manager_escape_dismisses_idle_nonstandalone_manager(monkeypatch):
     from media_cli.ui import download_manager
 
     class DummyLock:
@@ -1918,7 +1918,7 @@ def test_download_manager_q_dismisses_idle_nonstandalone_manager(monkeypatch):
 
     class DummyScreen:
         def __init__(self):
-            self.keys = [ord("q")]
+            self.keys = [27]
 
         def getmaxyx(self):
             return (24, 80)
@@ -2040,7 +2040,7 @@ def test_download_manager_clears_content_area_when_opening_logs(monkeypatch):
 
     class DummyScreen:
         def __init__(self):
-            self.keys = [10, ord("q"), ord("q")]
+            self.keys = [10, 27, 27]
             self.writes = []
 
         def getmaxyx(self):

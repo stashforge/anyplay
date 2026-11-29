@@ -26,7 +26,9 @@ def test_details_cover_round_trips_and_old_configs_get_default(tmp_path, value):
 
 def test_details_cover_has_key_and_boolean_value_completion():
     assert "details_cover" in CONFIG_KEYS
-    assert "cover|details_cover|aniskip" in bash_completion()
+    from media_cli.cli.completion import CONFIG_VALUES
+    assert CONFIG_VALUES["details_cover"] == ("true", "false")
+    assert "details_cover" in bash_completion()
 
 
 @pytest.mark.parametrize("value,expected", [("false", False), ("true", True)])

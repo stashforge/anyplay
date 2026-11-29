@@ -405,16 +405,14 @@ def handle_episode_state(
 
         if eff_p is not None and eff_p > 0:
             if ep_entry and ep_entry.get("number", 0.0) > 0:
-                if ep_entry["number"] <= eff_p:
-                    return True
+                return ep_entry["number"] <= eff_p
             else:
                 from ..domain.episodes import clean_episode_identifier, parse_episode_dual_numbers
                 prim, sec = parse_episode_dual_numbers(str(lbl))
                 clean = (prim or clean_episode_identifier(str(lbl)) or clean_episode_identifier(str(eid)) or str(lbl)).lstrip("0") or "0"
                 try:
                     ep_val = float(clean)
-                    if ep_val <= eff_p:
-                        return True
+                    return ep_val <= eff_p
                 except (ValueError, TypeError):
                     pass
             if orig_idx is not None and orig_idx < eff_p:
@@ -574,7 +572,7 @@ def handle_episode_state(
                 base += (("del", "delete"),)
             return base + (("^R", "flip"), ("esc", "back"), ("?", "help"))
         episode_presentation = {
-            "layout": cfg.get("tui_layout", "bottom"), "badge": provider_label(show),
+            "layout": "top", "badge": provider_label(show),
             "screen_title": "Downloads · Episodes", "summary_noun": "episodes",
             "placeholder": "Filter episodes…", "empty": "No matching episodes",
             "info_fn": lambda _index, width: library_info_lines(show, ttype, width),

@@ -43,7 +43,7 @@ def test_foreground_child_receives_original_terminal(monkeypatch, tmp_path, term
     errors = []
     video = tmp_path / "episode.mp4"
     video.touch()
-    monkeypatch.setattr(local.shutil, "which", lambda command: command)
+    monkeypatch.setattr("shutil.which", lambda command: command)
     monkeypatch.setattr(config, "resolve_editor", lambda override: "editor --wait")
     monkeypatch.setattr(custom_skips, "resolve_editor", lambda settings: ["editor", "--wait"])
 

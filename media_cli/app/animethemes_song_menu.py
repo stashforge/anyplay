@@ -43,7 +43,7 @@ def _image(song, key):
 
 class SongMenuController:
     def __init__(self, songs, play, *, collection_id, selected_index=0, session=None, quality="best", download=None,
-                 downloaded=None):
+                 downloaded=None, player_control=None):
         self.songs = tuple(songs)
         if type(selected_index) is not int or not 0 <= selected_index < len(self.songs):
             raise ValueError("Song menu requires a selected song in its collection")
@@ -53,6 +53,7 @@ class SongMenuController:
             raise TypeError("Song menu requires a playback callback")
         if download is not None and not callable(download):
             raise TypeError("Song download requires a callback")
+        self.player_control = player_control
         self.play = play
         self.download = download
         if downloaded is not None and not callable(downloaded):
@@ -211,6 +212,8 @@ class SongMenuController:
                     toggle_setting("setting:audio-only", "Audio only", self.audio_only,
                                    lambda enabled: setattr(self, "audio_only", enabled),
                                    hint="no video window; applies on next playback; session only"))
+        if self.player_control is not None:
+            controls += (self.player_control(),)
         if not app_core.is_termux():
             controls += (fullscreen_control(app_core._ipc_player, "setting:fullscreen"),)
         return controls

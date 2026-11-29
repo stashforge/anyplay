@@ -28,14 +28,14 @@ def test_cursor_hidden_during_progress_restored_before_report(monkeypatch,tmp_pa
         assert output.getvalue().endswith('\x1b[?25h\n')
         return 0
     monkeypatch.setattr(command,'show_report',show)
-    assert command.handle_health_command('senshi',verify='extraction')==0
+    assert command.handle_health_command('anipm',verify='extraction')==0
 
 
 @pytest.mark.parametrize('error',[KeyboardInterrupt,RuntimeError])
 def test_cursor_restored_on_interrupt_or_error(monkeypatch,tmp_path,error):
     command,catalogue,output=setup(monkeypatch,tmp_path)
     monkeypatch.setattr(catalogue,'check_catalogue',lambda *a,**k:(_ for _ in ()).throw(error()))
-    with pytest.raises(error):command.handle_health_command('senshi',verify='extraction')
+    with pytest.raises(error):command.handle_health_command('anipm',verify='extraction')
     assert output.getvalue().endswith('\x1b[?25h\n')
 
 
@@ -45,7 +45,7 @@ def test_redirected_progress_has_no_cursor_control_codes(monkeypatch,tmp_path):
         kw['progress'](1,10,'Naruto')
         raise RuntimeError
     monkeypatch.setattr(catalogue,'check_catalogue',check)
-    with pytest.raises(RuntimeError):command.handle_health_command('senshi',verify='extraction')
+    with pytest.raises(RuntimeError):command.handle_health_command('anipm',verify='extraction')
     assert '\x1b' not in output.getvalue()
 
 

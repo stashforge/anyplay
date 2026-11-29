@@ -12,7 +12,7 @@ def test_compact_variant_is_rendered_at_five_rows_without_changing_player_cover(
     def run(command, **kwargs):
         calls.append(command)
         return SimpleNamespace(returncode=0, stdout='FULL' if len(calls) == 1 else 'SMALL')
-    monkeypatch.setattr(covers.subprocess, 'run', run)
+    monkeypatch.setattr(covers, 'run_image_process', run)
     monkeypatch.setattr(covers, '_compact_covers', {})
     result = covers.render_cover_variants('/tmp/cover.jpg')
     assert result.stdout == 'FULL'
@@ -32,7 +32,7 @@ def test_info_cover_shapes_center_crop_without_changing_original(monkeypatch, sh
     def run(command, **kwargs):
         calls.append(command)
         return SimpleNamespace(returncode=0, stdout='FULL' if len(calls) == 1 else 'CROPPED')
-    monkeypatch.setattr(covers.subprocess, 'run', run)
+    monkeypatch.setattr(covers, 'run_image_process', run)
     assert covers.render_cover_variants('/tmp/cover.jpg').stdout == 'FULL'
     assert '--size=12x8' in calls[0]
     assert calls[1][:3] == ['magick', '/tmp/cover.jpg', '-resize']
@@ -81,7 +81,7 @@ def test_rendered_cover_is_reused_across_view_managers(tmp_path, monkeypatch):
     def run(command, **kwargs):
         calls.append(command)
         return SimpleNamespace(returncode=0, stdout='FULL' if len(calls) == 1 else 'COMPACT')
-    monkeypatch.setattr(covers.subprocess, 'run', run)
+    monkeypatch.setattr(covers, 'run_image_process', run)
     first = covers.render_cover_variants(str(image))
     assert covers.render_cover_variants(str(image)) is first
     assert len(calls) == 2  # full + compact once, no second rendering

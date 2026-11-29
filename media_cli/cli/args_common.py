@@ -23,7 +23,7 @@ _ANSI_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 
 COMMAND_NAMES = {
     "search", "download", "downloads", "anilist", "history", "continue",
-    "auth", "companion", "providers", "completion", "config", "health", "theme",
+    "auth", "companion", "providers", "completion", "config", "health", "theme", "order",
 }
 
 COMPLETION_SHELLS = ("bash", "zsh", "fish")
@@ -307,6 +307,13 @@ def _add_provider_option(group, suppress=False):
     )
 
 
+def _add_player_option(group):
+    group.add_argument(
+        "-p", "--player", choices=["mpv", "rex", "mpvrx", "mpvrex", "vlc", "next"],
+        metavar="PLAYER", help="Player: mpv or vlc on desktop; Android also supports rex (mpvrex alias), mpvrx and next",
+    )
+
+
 def _add_debug_option(parser, *, suppress_default=False):
     kwargs = {
         "action": "store_true",
@@ -348,12 +355,7 @@ def _add_search_options(parser):
     playback.add_argument("--dub", action="store_true", help="Prefer dubbed episodes")
     playback.add_argument("--sub", action="store_true", help="Prefer subtitled episodes")
     playback.add_argument("-b", "--binge", action="store_true", help="Continue through episodes")
-    playback.add_argument(
-        "-p", "--player",
-        choices=["mpv", "rex", "mpvrx", "mpvrex", "vlc", "next"],
-        metavar="PLAYER",
-        help="Player: mpv, rex, mpvrx, vlc, next",
-    )
+    _add_player_option(playback)
     playback.add_argument(
         "-s", "--sources", action="store_true",
         help="Choose a mirror before playback",
@@ -542,12 +544,7 @@ def _add_resume_options(parser):
     playback.add_argument("--dub", action="store_true", help="Prefer dubbed episodes")
     playback.add_argument("--sub", action="store_true", help="Prefer subtitled episodes")
     playback.add_argument("-b", "--binge", action="store_true", help="Continue through episodes")
-    playback.add_argument(
-        "-p", "--player",
-        choices=["mpv", "rex", "mpvrx", "mpvrex", "vlc", "next"],
-        metavar="PLAYER",
-        help="Player: mpv, rex, mpvrx, vlc, next",
-    )
+    _add_player_option(playback)
     playback.add_argument(
         "-s", "--sources", action="store_true",
         help="Choose a mirror before playback",

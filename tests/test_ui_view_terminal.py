@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from media_cli.core.terminal import display_width, strip_ansi
+from media_cli.core.terminal import display_width, strip_ansi, truncate_display
 from media_cli.ui.covers import chafa_cover_command, poster_symbol_lines
 from media_cli.ui.layout import MIN_TUI_COLUMNS
 
@@ -219,10 +219,12 @@ def test_idle_resolved_cover_reaches_terminal_and_clears_loading_footer(tmp_path
     packet = '\033_Ga=T,f=100,t=d;' + base64.b64encode(tiny_png()).decode() + '\033\\'
     if protocol == 'sixel':
         packet = '\033P0;1;0q"1;1;1;1#0;2;100;0;0#0~\033\\'
-    payload = 'POSTER-SYMBOL\nSECOND-ROW' if protocol == 'symbols' else packet
+    payload = 'POSTER\nROW2' if protocol == 'symbols' else packet
     script = f"""
 flags.show_image = True
 payload = {payload!r}
+from media_cli.ui import covers
+covers._compact_covers[payload] = payload
 class DeterministicPoster(PosterManager):
     first_get = None
     def get(self, show):
@@ -252,9 +254,9 @@ finish(dict(elapsed=time.monotonic()-started, details=asdict(resolve_details(ses
         terminal.until(b'Fetching cover')
         loading = terminal.until(b'Loading cover')
         assert payload.encode() not in terminal.output
-        terminal.until(packet.encode() if protocol != 'symbols' else b'POSTER-SYMBOL')
+        terminal.until(packet.encode() if protocol != 'symbols' else b'POSTER')
         if protocol == 'symbols':
-            terminal.until(b'SECOND-ROW')
+            terminal.until(b'ROW2')
         terminal.until(b'\033[35;100H')
         frame_output = bytes(terminal.output)
         os.write(terminal.master, b'\x03')
@@ -269,7 +271,7 @@ finish(dict(elapsed=time.monotonic()-started, details=asdict(resolve_details(ses
     if protocol != 'symbols':
         assert frame_output.count(packet.encode()) == 1
     else:
-        assert any('POSTER-SYMBOL' in text for _, text in row_writes(frame_output))
+        assert any('POSTER' in text for _, text in row_writes(frame_output))
 
 
 def test_late_cover_completion_cannot_replace_focused_items_image(tmp_path):
@@ -279,6 +281,9 @@ def test_late_cover_completion_cannot_replace_focused_items_image(tmp_path):
     script = f"""
 from pathlib import Path
 flags.show_image = True
+from media_cli.ui import covers
+covers._compact_covers[{packet_a!r}] = {packet_a!r}
+covers._compact_covers[{packet_b!r}] = {packet_b!r}
 release_a, completed_a = threading.Event(), threading.Event()
 held = {{}}
 selected_at_completion = []
@@ -360,7 +365,9 @@ def test_real_cached_png_is_decoded_by_chafa_and_written_to_pty(tmp_path, monkey
     symbols = poster_symbol_lines(rendered.stdout.rstrip('\n'), 8, 100)
     visible_lines = [line for line in symbols if strip_ansi(line).strip()]
     assert visible_lines, f'Expected xterm symbols, got {rendered.stdout[:300]!r}; stderr={rendered.stderr!r}'
-    expected_line = visible_lines[0]
+    compact = subprocess.run(chafa_cover_command(str(source), width=8, height=5), capture_output=True, text=True, env=env, timeout=3)
+    assert compact.returncode == 0, compact.stderr
+    expected_line = strip_ansi(truncate_display(next(line for line in poster_symbol_lines(compact.stdout.rstrip("\n"), 5, 100) if strip_ansi(line).strip()), 8))
     script = f"""
 import base64
 import hashlib
@@ -383,7 +390,7 @@ finish(dict(status=ui.hovered_show_obj['_poster_status'], raw=ui.hovered_show_ob
         result = terminal.result()
     assert result['status'] == 'ready'
     assert result['raw'] == rendered.stdout.rstrip('\n')
-    assert expected_line.encode() in output
+    assert expected_line in strip_ansi(output.decode())
     assert 'Loading cover' not in dict(row_writes(output))[35]
 
 
@@ -397,9 +404,9 @@ class RecordingSession(ViewSession):
         if isinstance(command, PopView):
             snapshots.append(dict(before=before, after=(self.current.id, asdict(self.position))))
         return accepted
-root = ViewSpec('root', 'ROOT-NAV', tuple(ViewItem(f's{i}', f'song {i:02}', details=DetailLines(Content(f'Focused root {i}'), Blank, Blank)) for i in range(60)), reverse_items=False, details=DetailLines(Blank, Blank, Blank))
-child = ViewSpec('child', 'CHILD-NAV', tuple(ViewItem(f'v{i}', f'verse {i:02}', details=DetailLines(Content(f'Focused child {i}'), Blank, Blank)) for i in range(60)), actions=(ViewAction('back', 'back', ('CTRL_R',)),), reverse_items=False, details=DetailLines(Blank, Blank, Blank))
-grand = ViewSpec('grand', 'GRAND-NAV', (ViewItem('leaf', 'Leaf', details=Inherit),), reverse_items=False, details=DetailLines(Blank, Blank, Blank))
+root = ViewSpec('root', 'ROOT-NAV', tuple(ViewItem(f's{i}', f'song {i:02}', details=DetailLines(Content(f'Focused root {i}'), Blank, Blank)) for i in range(60)), reverse_items=True, details=DetailLines(Blank, Blank, Blank))
+child = ViewSpec('child', 'CHILD-NAV', tuple(ViewItem(f'v{i}', f'verse {i:02}', details=DetailLines(Content(f'Focused child {i}'), Blank, Blank)) for i in range(60)), actions=(ViewAction('back', 'back', ('CTRL_R',)),), reverse_items=True, details=DetailLines(Blank, Blank, Blank))
+grand = ViewSpec('grand', 'GRAND-NAV', (ViewItem('leaf', 'Leaf', details=Inherit),), reverse_items=True, details=DetailLines(Blank, Blank, Blank))
 saved = {}
 def handle(event):
     if event.kind != 'select':
@@ -460,7 +467,7 @@ finish(dict(selected=session.position.selected_id))
     assert rows[32].startswith('Title')
     assert rows[33].startswith('Secondary')
     assert rows[34].startswith('Metadata')
-    assert 'Con' in rows[3]
+    assert ('Co' if columns < MIN_TUI_COLUMNS else 'Con') in rows[3]
     assert rows[37].startswith('─')
     assert rows[38]
 

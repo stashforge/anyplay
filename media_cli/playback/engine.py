@@ -15,6 +15,7 @@ from ..domain.metadata import positive_int as _positive_int
 from ..playback import desktop as desktop_playback
 from ..playback import local as local_playback
 from ..playback.mpv import MpvIpc
+from .controller import DesktopController
 from ..ui.display import _get_poster, exit_alt_screen
 from ..ui.player_screen import _player_ui_state
 
@@ -104,7 +105,7 @@ def _torrent_progress(message: str) -> None:
         pass
 
 
-_ipc_player = MpvIpc(_redraw_player)
+_ipc_player = DesktopController(_redraw_player)
 atexit.register(_ipc_player.quit)
 
 
@@ -378,9 +379,14 @@ def play_desktop(
     custom_skip_intervals: list[dict] | None = None,
     start_time_override: float | None = None,
     cancel_check: Callable[[], bool] | None = None,
+    player: str | None = None,
+    configured_player: str | None = None,
 ):
     from ..domain.titles import title_provider_key
 
+    from .selection import select_desktop_player
+    chosen = select_desktop_player(player, configured_player)
+    active_player = _ipc_player.select(chosen)
     mirror_provider_id = title_provider_key(_player_ui_state.get("show"), default="")
     if cancel_check is None:
         try:
@@ -389,7 +395,7 @@ def play_desktop(
         except Exception:
             cancel_check = None
     return desktop_playback.play_desktop(
-        _ipc_player,
+        active_player,
         title,
         ep,
         stream,
@@ -418,13 +424,13 @@ def play_desktop(
         prepare_subtitles_fn=_prepare_subtitles_for_playback,
         prepare_subtitle_files_fn=_prepare_mpv_subtitle_files,
         prepare_proxy_fn=_prepare_proxy_for_playback,
-        start_player_fn=_start_player_for_playback,
-        background_subtitles=True,
+        start_player_fn=_start_player_for_playback if chosen == "mpv" else None,
+        background_subtitles=chosen == "mpv",
         playback_input_scope=_playback_input_scope,
     )
 
 
-def play_local_video(path: str, player: str = "mpv"):
+def play_local_video(path: str, player: str | None = None):
     return local_playback.play_local_video(
         path,
         player,

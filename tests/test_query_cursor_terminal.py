@@ -3,12 +3,12 @@ import re
 
 from test_ui_view_terminal import Terminal
 
-CURSOR_BACKGROUND = "48;2;137;220;235"
+CURSOR_BACKGROUND = "\x1b[7m"
 
 
 def navigation_lines(output, marker):
     rows = re.findall(rb"\x1b\[\d+;1H\x1b\[2K(.*?)(?=\x1b\[\d+;\d+H|\Z)", output, re.S)
-    return [row.decode() for row in rows if marker in row]
+    return [row.decode() for row in rows]
 
 
 def test_option_navigation_hides_cursor_and_typing_wakes_it(tmp_path):
@@ -18,7 +18,7 @@ finish(picker_module.tui_pick(flags, ui, 'CURSOR-ACTIVITY', ['x one', 'x two'],
 """
     with Terminal(tmp_path, script, rows=12) as terminal:
         terminal.until(b"\033[12;100H")
-        assert CURSOR_BACKGROUND in terminal.output.decode()
+        assert CURSOR_BACKGROUND not in terminal.output.decode()  # Navigation starts without an editing cursor.
         offset = len(terminal.output)
         os.write(terminal.master, b"\x1b[A")
         terminal.cursor = offset

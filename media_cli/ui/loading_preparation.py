@@ -117,7 +117,8 @@ class LoadingPreparation:
                 self._tick()
                 if self._cancelled:
                     raise PreparationCancelled()
-                self._paint()
+                # Settling tabs has not started any work yet. Keep the existing
+                # frame instead of flashing a loading message during this pause.
                 time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
             result = run_preparation(
                 lambda: prepare(self.update), tick=self._tick,

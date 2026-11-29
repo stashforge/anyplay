@@ -51,7 +51,7 @@ finish([value, acks])
         assert b"ACKNOWLEDGED" not in terminal.output
         terminal.resize(35, 100)
         terminal.send_after(b"ACKNOWLEDGED", b"?")
-        terminal.send_after(b"Keyboard Shortcuts", b"\x1b")
+        terminal.send_after(b"Keys", b"\x1b")
         terminal.send_after(b"Visible item", b"\x03")
         assert terminal.result() == [-5, 1]
 

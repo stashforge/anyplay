@@ -14,6 +14,7 @@ APPLICATION_THEME = replace(
         ("anilist.paused", TextStyle(BasicColor.MAGENTA)),
         ("anilist.rewatching", TextStyle(BasicColor.GREEN)),
         ("metadata.status", TextStyle(250)),
+        ("metadata.rating", TextStyle(179)),
         ("metadata.airing", TextStyle(117)),
         ("metadata.offline", TextStyle((230, 80, 80))),
         ("metadata.separator", TextStyle(248)),

@@ -137,4 +137,4 @@ def test_root_help_remains_available(capsys):
     with pytest.raises(SystemExit) as exc:
         parse_cli_args(["-h"])
     assert exc.value.code == 0
-    assert "Main commands" in capsys.readouterr().out
+    assert "Commands:" in capsys.readouterr().out

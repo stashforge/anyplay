@@ -1,6 +1,6 @@
 from media_cli.app.animethemes_artist_controller import ArtistController
 from media_cli.ui.view_model import Blank, DetailLines, resolve_details
-from media_cli.ui.view_session import UiEvent
+from media_cli.ui.view_session import UiEvent, ReplaceView, BeginNavigation, CompleteNavigation
 
 
 ARTIST = {"id": 155, "slug": "miku_itou", "name": "Miku Itou", "groups": [],
@@ -25,8 +25,8 @@ def test_artist_sections_and_song_layout_use_shared_view_contract():
     song = songs.items[0]
     details = resolve_details(songs.details, song.details)
     assert details.title == "Song"
-    assert details.secondary == "Artist: Miku Itou • As An Akagi"
-    assert details.metadata == "ED3 • Anime"
+    assert details.secondary == "No alternative title"
+    assert details.metadata == "by Miku Itou · Anime · ED 3 · As An Akagi"
     assert song.image.state == "resolving"
     assert songs.context == ("AnimeThemes", "Artist")
     controller.close()
@@ -41,7 +41,13 @@ def test_artist_navigation_preserves_parent_position_and_uses_video_boundary(mon
     session = controller.session
     root = session.current.id
     session.position.query = "Performances"
+    pending = []
+    monkeypatch.setattr(controller, "_submit", lambda fn, *args: pending.append(args))
     select(session, "section:direct")
+    assert session.current.id == root and session.navigation is not None
+    view_id, generation, section, request = pending.pop()
+    session.post(CompleteNavigation(view_id, generation, request, controller.songs_view(section)))
+    session.drain_updates()
     assert session.current.id != root
     assert session.item().id == "theme:11"
     session.dispatch(UiEvent("back", session.current.id, session.generation))
@@ -55,7 +61,7 @@ def test_cover_failure_is_explicit_and_does_not_erase_song_metadata(monkeypatch)
     controller = ArtistController(ARTIST, lambda row: None)
     controller.artist = ARTIST
     controller.install_sections([SECTION])
-    select(controller.session, "section:direct")
+    controller.session.apply(ReplaceView(controller.session.current.id, controller.session.generation, controller.songs_view(SECTION)))
     session = controller.session
     original = session.item()
     from media_cli.services import animethemes as service
@@ -68,21 +74,32 @@ def test_cover_failure_is_explicit_and_does_not_erase_song_metadata(monkeypatch)
 
 
 def test_shared_video_url_in_distinct_entries_keeps_distinct_items(monkeypatch):
+    from copy import deepcopy
+    from test_animethemes_songs import anime_fixture
     from media_cli.services import animethemes as service
-    from media_cli.ui.view_model import ViewSpec
-    from media_cli.ui.view_session import ViewSession
+
+    anime = anime_fixture()
+    theme = deepcopy(anime["animethemes"][0])
+    for entry in theme["animethemeentries"]:
+        for video in entry["videos"]:
+            video["link"] = "https://example.test/shared.webm"
+    theme["anime"] = anime
+    row = {**ROW, "raw": theme}
+    section = {**SECTION, "rows": [row]}
     controller = ArtistController(ARTIST, lambda row: None)
-    item = controller.song_item(ROW, SECTION)
-    controller.session = ViewSession(ViewSpec("videos", "Select video", state="loading", details=DetailLines(Blank, Blank, Blank)))
     monkeypatch.setattr(controller, "_enriched", lambda row: row)
-    monkeypatch.setattr(service, "theme_video_rows", lambda raw: [
-        {"label": "Version 1", "stream": {"link": "https://example.test/video"}, "raw": {"entry": {"id": 1}}},
-        {"label": "Version 2", "stream": {"link": "https://example.test/video"}, "raw": {"entry": {"id": 2}}},
-    ])
-    controller._load_videos("videos", controller.session.generation, item)
-    controller.session.drain_updates()
-    assert controller.session.current.state == "ready"
-    assert len({i.id for i in controller.session.current.items}) == 2
+    session = controller.session
+    item = controller.song_item(row, section)
+    session.apply(BeginNavigation(session.current.id, session.generation, "videos", "Fetching"))
+    controller._load_videos(session.current.id, session.generation, item, "videos")
+    session.drain_updates()
+    assert session.navigation is None
+    assert session.current.state == "ready"
+    menu = next(iter(controller._song_menus.values()))
+    variants = menu.songs[0]["variants"]
+    assert len(variants) == 3
+    assert {variant["stream"]["link"] for variant in variants} == {"https://example.test/shared.webm"}
+    assert len({variant["raw"]["entry"]["id"] for variant in variants}) == 2
     controller.close()
 
 
@@ -102,7 +119,7 @@ def test_hover_queue_is_bounded_and_cannot_delay_explicit_selection(monkeypatch)
     controller = ArtistController(ARTIST, lambda row: None)
     rows = [{**ROW, "label": f"Song {i}", "raw": {**ROW["raw"], "id": i}} for i in range(5)]
     controller.install_sections([{**SECTION, "rows": rows}])
-    select(controller.session, "section:direct")
+    controller.session.apply(ReplaceView(controller.session.current.id, controller.session.generation, controller.songs_view({**SECTION, "rows": rows})))
     release, first_started, both_started, selected = Event(), Event(), Event(), Event()
     started = set()
     lock = Lock()

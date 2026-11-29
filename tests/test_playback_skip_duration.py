@@ -75,7 +75,7 @@ def test_desktop_does_not_wait_for_network_before_loading(monkeypatch):
         FakeIpc(),
         "Title",
         "1",
-        {"link": "/tmp/video.mp4"},
+        {"link": "https://example.test/video.mp4"},
         get_resume_time=lambda *args: 0,
         get_preferred_mirror=lambda *args: {},
         update_stream_info=lambda *args: None,
@@ -84,7 +84,7 @@ def test_desktop_does_not_wait_for_network_before_loading(monkeypatch):
     assert loaded["skip_lookup"] == (52034, 1)
 
 
-def test_android_exports_candidates_even_when_duration_is_unknown(monkeypatch):
+def test_android_exports_candidates_even_when_duration_is_unknown(monkeypatch, installed_android_launcher):
     from media_cli.playback import android
 
     written = []
@@ -95,7 +95,7 @@ def test_android_exports_candidates_even_when_duration_is_unknown(monkeypatch):
     assert written == [[candidate()]]
 
 
-def test_android_exports_mismatched_duration_candidates_without_length_matching(monkeypatch):
+def test_android_exports_mismatched_duration_candidates_without_length_matching(monkeypatch, installed_android_launcher):
     from media_cli.playback import android
 
     written, requested = [], []

@@ -483,7 +483,7 @@ class TestAndroidResume(unittest.TestCase):
         captured_read_view = None
         initial_view = None
 
-        def mock_details_menu(f, u, *, read_view, switch_translation, information):
+        def mock_details_menu(f, u, *, read_view, switch_translation, information, **kwargs):
             nonlocal captured_read_view, initial_view
             captured_read_view = read_view
             initial_view = read_view()

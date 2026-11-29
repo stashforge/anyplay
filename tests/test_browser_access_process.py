@@ -301,9 +301,16 @@ def test_real_process_group_cleanup_leaves_unrelated_process_alive(tmp_path, mon
         # A terminated orphan may briefly remain a zombie until init reaps it.
         deadline = time.monotonic() + 2
         status = Path(f"/proc/{child_pid}/stat")
-        while status.exists() and status.read_text().split()[2] != "Z" and time.monotonic() < deadline:
+        def child_state():
+            try:
+                return status.read_text().split()[2]
+            except (FileNotFoundError, ProcessLookupError):
+                # init may reap the child before open or while /proc is read.
+                return None
+
+        while child_state() not in (None, "Z") and time.monotonic() < deadline:
             time.sleep(0.01)
-        assert not status.exists() or status.read_text().split()[2] == "Z"
+        assert child_state() in (None, "Z")
     finally:
         unrelated.terminate()
         unrelated.wait(timeout=5)

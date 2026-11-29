@@ -345,6 +345,10 @@ def handle_config_command(args: Any) -> None:
         if not key:
             print(f"{APP_NAME} config: error: 'get' requires a key (e.g., {APP_NAME} config get quality)", file=sys.stderr)
             sys.exit(2)
+        from ..state.config import DEFAULT_CONFIG
+        canonical_key = str(key).strip().replace('-', '_')
+        if canonical_key in DEFAULT_CONFIG:
+            key = canonical_key
         cfg = load_config()
         if key in cfg:
             val = cfg[key]
@@ -366,6 +370,27 @@ def handle_config_command(args: Any) -> None:
             print(f"{APP_NAME} config: error: 'set' requires both a key and a value (e.g., {APP_NAME} config set download_dir ~/Downloads/{APP_NAME})", file=sys.stderr)
             sys.exit(2)
 
+        from ..state.config import RETIRED_CONFIG_KEYS, DEFAULT_CONFIG
+        # Config names use underscores, but accept the CLI-style hyphen spelling.
+        canonical_key = str(key).strip().replace('-', '_')
+        if canonical_key in DEFAULT_CONFIG or canonical_key in RETIRED_CONFIG_KEYS:
+            key = canonical_key
+        if key not in DEFAULT_CONFIG and key not in RETIRED_CONFIG_KEYS:
+            from difflib import get_close_matches
+            suggestion = get_close_matches(key, DEFAULT_CONFIG, n=1)
+            hint = f" Did you mean '{suggestion[0]}'?" if suggestion else ''
+            print(f"Unknown configuration key '{key}'.{hint}", file=sys.stderr)
+            sys.exit(2)
+        if key in RETIRED_CONFIG_KEYS:
+            print(f"'{key}' is no longer configurable; the interface always uses top layout.", file=sys.stderr)
+            sys.exit(2)
+        if key == 'selection_style':
+            from ..ui.selection_style import parse_style, STYLES
+            parsed = parse_style(val)
+            if parsed is None:
+                print("Invalid selection_style. Use " + ', '.join(STYLES) + ", or fade-#RRGGBB.", file=sys.stderr)
+                sys.exit(2)
+            val = parsed
         cfg = load_config()
         if key == "download_dir":
             old_dir = cfg.get("download_dir", "")
@@ -780,7 +805,7 @@ def main(parsed=None) -> None:
 
     runtime_flags.spinner_style = display._spinner_style
     flags = runtime_flags
-    ui = UiState(tui_layout=cfg.get("tui_layout", "bottom"))
+    ui = UiState()
     from ..ui.covers import configure_info_cover
     configure_info_cover(cfg.get("info_cover_shape", "portrait"))
 

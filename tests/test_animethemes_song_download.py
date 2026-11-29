@@ -206,10 +206,12 @@ result = run_view_session(flags, ui, menu.session, poster_manager=manager)
 finish(dict(result=result, batches=batches, selected=menu.selected_index))
 '''
     with Terminal(tmp_path, source) as terminal:
-        terminal.send_after(b"Select action", b"Download\r")
-        terminal.send_after(b"Download Current", b"Download All\r")
+        terminal.send_after(b"Details", b"/Download\r")
+        terminal.send_after(b"Download Current", b"/Download All\r")
         terminal.send_after(b"DOWNLOAD_BATCH", b"\x1b")
-        terminal.send_after(b"Select action", b"\x1b")
+        terminal.send_after(b"Download Current", b"\x1b")
+        terminal.send_after(b"Details", b"\x1b")
+        terminal.send_after(b"Play", b"\x1b")
         assert terminal.result() == {"result": "back", "batches": [[0, 1]], "selected": 0}
 
 
@@ -230,9 +232,11 @@ result = run_view_session(flags, ui, menu.session, poster_manager=manager)
 finish(dict(result=result, batches=batches, selected=menu.selected_index))
 '''
     with Terminal(tmp_path, source) as terminal:
-        terminal.send_after(b"Select action", b"Download\r")
-        terminal.send_after(b"Download Current", b"Select Songs\r")
-        terminal.send_after(b"Select songs to download", b"Ending \r")
+        terminal.send_after(b"Details", b"/Download\r")
+        terminal.send_after(b"Download Current", b"/Select Songs\r")
+        terminal.send_after(b"Select songs to download", b"/Ending \r")
         terminal.send_after(b"SELECTED_BATCH", b"\x1b")
-        terminal.send_after(b"Select action", b"\x1b")
+        terminal.send_after(b"Download Current", b"\x1b")
+        terminal.send_after(b"Details", b"\x1b")
+        terminal.send_after(b"Play", b"\x1b")
         assert terminal.result() == {"result": "back", "batches": [[1]], "selected": 0}

@@ -103,6 +103,8 @@ def test_history_watched_clears_indicator(monkeypatch):
         assert entry1.get("was_caught_up") is True
         assert entry1.get("has_new_release") is False
 
+        assert history_entry_category(entry1) == "Up to date"
+
         # New episode 13 releases
         show["availableEpisodes"]["sub"] = 13
         cat = history_entry_category(entry1)
@@ -371,7 +373,7 @@ def test_downloads_mark_watched_runs_completed_title_auto_delete(monkeypatch, tm
 
     from media_cli.app.details_menu_controller import DetailsMenuResult
 
-    def choose_mark_watched(flags, ui, *, read_view, switch_translation, information):
+    def choose_mark_watched(flags, ui, *, read_view, switch_translation, information, **_presentation_kwargs):
         view = read_view()
         action_id = next(item.reference for item in view.items if item.label == "Mark Watched")
         return DetailsMenuResult("selected", action_id)
@@ -452,7 +454,7 @@ def test_downloads_completed_provider_id_progress_does_not_show_play_next_ep4(mo
 
     captured_view = None
 
-    def capture_action(flags, ui, *, read_view, switch_translation, information):
+    def capture_action(flags, ui, *, read_view, switch_translation, information, **_presentation_kwargs):
         nonlocal captured_view
         captured_view = read_view()
         return DetailsMenuResult("back")
@@ -505,7 +507,7 @@ def test_downloads_action_menu_prefers_download_progress_over_stale_history(monk
 
     captured_view = None
 
-    def capture_action(flags, ui, *, read_view, switch_translation, information):
+    def capture_action(flags, ui, *, read_view, switch_translation, information, **_presentation_kwargs):
         nonlocal captured_view
         captured_view = read_view()
         return DetailsMenuResult("back")
@@ -953,16 +955,12 @@ def test_app_core_download_episode_and_process_exports():
 
     mock_stream = {"link": "https://example.com/video.mp4", "headers": {}}
     with patch("shutil.which", return_value="/usr/bin/yt-dlp"), \
-         patch("subprocess.Popen") as mock_popen:
-        mock_proc = MagicMock()
-        mock_proc.returncode = 0
-        mock_proc.wait.return_value = None
-        mock_popen.return_value = mock_proc
-
+         patch("media_cli.media.track_pipeline.run_track_pipeline") as pipeline:
         ok = app_core.download_episode(
             "Test Show", "1", mock_stream, download_dir="/tmp/test_dl"
         )
         assert ok is True
+        assert pipeline.call_args.args[0] == mock_stream["link"]
 
 
 def test_cursor_solid_during_movement():
@@ -1019,12 +1017,7 @@ def test_download_episode_uses_local_proxy_for_cloudflare_stream():
     with patch("shutil.which", return_value="/usr/bin/yt-dlp"), \
          patch("media_cli.media.local_proxy.start_local_proxy", return_value=("http://127.0.0.1:8080/stream.m3u8", mock_server)) as mock_start_proxy, \
          patch("media_cli.media.local_proxy.stop_local_proxy") as mock_stop_proxy, \
-         patch("subprocess.Popen") as mock_popen:
-
-        mock_proc = MagicMock()
-        mock_proc.returncode = 0
-        mock_proc.wait.return_value = None
-        mock_popen.return_value = mock_proc
+         patch("media_cli.media.track_pipeline.run_track_pipeline") as pipeline:
 
         ok = download_episode("Slime", "3", mock_stream, download_dir="/tmp/test_dl")
         assert ok is True
@@ -1036,7 +1029,7 @@ def test_download_episode_uses_local_proxy_for_cloudflare_stream():
         assert args[1] == "https://kwik.cx/"
 
         # Verify yt-dlp was invoked with the 127.0.0.1 localhost URL
-        popen_cmd = mock_popen.call_args[0][0]
+        popen_cmd = pipeline.call_args.args[0]
         assert "http://127.0.0.1:8080/stream.m3u8" in popen_cmd
 
         # Verify proxy was stopped upon completion
@@ -1383,12 +1376,17 @@ def test_playback_menu_session_toggles():
 
     from media_cli.app.details_menu_controller import DetailsMenuResult
 
-    def choose_playback_settings(flags, ui, *, read_view, switch_translation, information):
-        nonlocal captured_view
+    def choose_playback_settings(flags, ui, *, read_view, switch_translation, information, **hooks):
+        nonlocal captured_view, captured_playback_opts
         view = read_view()
-        captured_view = view
-        action_id = next(item.reference for item in view.items if item.label == "Playback")
-        return DetailsMenuResult("selected", action_id)
+        if any(item.label == "Playback" for item in view.items):
+            captured_view = view
+            return DetailsMenuResult("selected", "PLAYBACK_SETTINGS")
+        captured_playback_opts = [item.label_text for item in view.items]
+        row = next(item for item in view.items if item.id == "action:TOGGLE_AUTO_DOWNLOAD")
+        hooks["activate"](row.reference, None)
+        assert "Adaptive" in next(item.label_text for item in read_view().items if item.id == row.id)
+        return DetailsMenuResult("back")
 
     with patch("media_cli.app.playback_menu.run_details_menu", side_effect=choose_playback_settings), \
          patch("media_cli.app.playback_menu.tui_pick", side_effect=mock_pick), \
@@ -1398,7 +1396,7 @@ def test_playback_menu_session_toggles():
         assert next_state == "DETAILS"
         assert ms.auto_download_next == "adaptive"
         captured_opts = [item.label for item in captured_view.items]
-        assert captured_opts[-1] == "Playback"
+        assert "Playback" in captured_opts
         assert not any("Auto-Download" in opt for opt in captured_opts)
         assert any("Auto-Download" in opt for opt in captured_playback_opts)
         assert any("Auto-Delete" in opt for opt in captured_playback_opts)
@@ -1432,7 +1430,7 @@ def test_downloads_mode_action_menu_shows_continue_for_resume(monkeypatch):
 
     captured_view = None
 
-    def mock_pick(flags, ui, *, read_view, switch_translation, information):
+    def mock_pick(flags, ui, *, read_view, switch_translation, information, **_presentation_kwargs):
         nonlocal captured_view
         captured_view = read_view()
         return DetailsMenuResult("back")

@@ -9,9 +9,9 @@ from typing import Literal, TypeVar
 
 from .footer import Footer, FooterStatus, StatusKind
 from .fuzzy import fuzzy_match
-from .smart_filter import FilterField, compile_filter
 from .row_layout import DEFAULT_ROW_INDENTATION, RowIndentation
 from .row_text import plain_row_text
+from .smart_filter import FilterField, compile_filter
 from .styled_text import StyledText, TextRun
 
 
@@ -225,10 +225,17 @@ class ViewItem:
     def __post_init__(self) -> None:
         _nonblank(self.id, "ViewItem.id")
         if not isinstance(self.filter_values, tuple) or any(
-            not isinstance(pair, tuple) or len(pair) != 2 or not isinstance(pair[0], str)
-            or not (pair[1] is None or isinstance(pair[1], (str, int, float, bool))
-                    or isinstance(pair[1], tuple) and all(isinstance(value, str) for value in pair[1]))
-            for pair in self.filter_values):
+            not isinstance(pair, tuple)
+            or len(pair) != 2
+            or not isinstance(pair[0], str)
+            or not (
+                pair[1] is None
+                or isinstance(pair[1], (str, int, float, bool))
+                or isinstance(pair[1], tuple)
+                and all(isinstance(value, str) for value in pair[1])
+            )
+            for pair in self.filter_values
+        ):
             raise TypeError("ViewItem.filter_values requires immutable named scalar values")
         for name, value in (("label", self.label), ("hint", self.hint), ("prefix", self.prefix)):
             if not isinstance(value, StyledText):
@@ -242,10 +249,14 @@ class ViewItem:
         _string(self.kind, f"Item {self.id!r}.kind")
         _boolean(self.enabled, f"Item {self.id!r}.enabled")
         _boolean(self.adjustable, f"Item {self.id!r}.adjustable")
-        object.__setattr__(self, "footer_context", _snapshot(self.footer_context, str, f"Item {self.id!r}.footer_context"))
+        object.__setattr__(
+            self, "footer_context", _snapshot(self.footer_context, str, f"Item {self.id!r}.footer_context")
+        )
         for part in self.footer_context:
             TextRun(part, "context")
-        object.__setattr__(self, "action_hints", _snapshot(self.action_hints, ActionHint, f"Item {self.id!r}.action_hints"))
+        object.__setattr__(
+            self, "action_hints", _snapshot(self.action_hints, ActionHint, f"Item {self.id!r}.action_hints")
+        )
         hint_ids = tuple(hint.action_id for hint in self.action_hints)
         if len(hint_ids) != len(set(hint_ids)):
             raise ValueError(f"Item {self.id!r}: Duplicate action hint IDs")
@@ -349,7 +360,9 @@ class ViewSpec:
 
     def __post_init__(self) -> None:
         _nonblank(self.id, "ViewSpec.id")
-        if not isinstance(self.filter_schema, tuple) or any(not isinstance(field, FilterField) for field in self.filter_schema):
+        if not isinstance(self.filter_schema, tuple) or any(
+            not isinstance(field, FilterField) for field in self.filter_schema
+        ):
             raise TypeError("ViewSpec.filter_schema requires a tuple of FilterField")
         _string(self.prompt, f"Screen {self.id!r}.prompt")
         TextRun(self.screen_title, "secondary")
@@ -373,8 +386,11 @@ class ViewSpec:
             raise TypeError(f"Screen {self.id!r}.row_indentation requires RowIndentation")
         if self.footer is not None and not isinstance(self.footer, Footer):
             raise TypeError(f"Screen {self.id!r}.footer requires Footer or None")
-        object.__setattr__(self, "footer_statuses", _snapshot(self.footer_statuses, FooterStatus,
-                                                          f"Screen {self.id!r}.footer_statuses"))
+        object.__setattr__(
+            self,
+            "footer_statuses",
+            _snapshot(self.footer_statuses, FooterStatus, f"Screen {self.id!r}.footer_statuses"),
+        )
         if not isinstance(self.help, tuple):
             raise TypeError(f"Screen {self.id!r}.help requires a tuple of (label, description) tuples")
         help_labels: set[str] = set()
@@ -460,9 +476,14 @@ def visible_items(view: ViewSpec, query: str) -> tuple[ViewItem, ...]:
         return tuple(view.items)
     if view.filter_schema:
         plan = compile_filter(query, view.filter_schema)
-        matched = {item.id for item in view.items if item.kind != "heading"
-                   and plan.matches(item.label_text, dict(item.filter_values))}
+        matched = {
+            item.id
+            for item in view.items
+            if item.kind != "heading" and plan.matches(item.label_text, dict(item.filter_values))
+        }
     else:
-        matched = {item.id for item in view.items if item.kind != "heading" and fuzzy_match(query, item.label_text) is not None}
+        matched = {
+            item.id for item in view.items if item.kind != "heading" and fuzzy_match(query, item.label_text) is not None
+        }
     sections = {item.section_id for item in view.items if item.id in matched}
     return tuple(item for item in view.items if item.id in matched or item.id in sections)

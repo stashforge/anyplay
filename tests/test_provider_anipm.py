@@ -325,3 +325,12 @@ def test_browser_url_uses_verified_embed_route_without_network():
                                                       ("20", "../1", "sub"), ("20", "1", "bogus")])
 def test_invalid_browser_target_falls_back_to_provider_home(identity, episode, language):
     assert AniPMProvider().browser_url(identity, episode, language) == "https://ani.pm"
+
+
+def test_synthetic_catalogue_ids_are_not_anilist_ids():
+    from media_cli.providers.anipm import _title
+    for identity, mal in ((900039607, 39607), (800006158, None)):
+        title = _title({'anilistId': identity, 'malId': mal, 'title': 'Special'})
+        assert title['_id'] == str(identity)
+        assert not title.get('aniListId')
+        assert str(title.get('malId') or '') == str(mal or '')

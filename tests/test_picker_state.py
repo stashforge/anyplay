@@ -11,6 +11,8 @@ import subprocess
 import sys
 import termios
 import time
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -155,6 +157,8 @@ def test_tui_plain_fallback_propagates_new_parameters(monkeypatch):
 
 def run_terminal(script, steps):
     """Drive the real picker in a child with its own controlling terminal."""
+    from test_ui_view_terminal import terminal_environment
+    isolated_home = tempfile.TemporaryDirectory(prefix="anyplay-picker-state-")
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 14, 80, 0, 0))
 
@@ -176,6 +180,7 @@ def pick(prompt, options, **kwargs):
     proc = subprocess.Popen(
         [sys.executable, "-c", prelude + script], stdin=slave, stdout=slave, stderr=slave,
         preexec_fn=own_terminal, close_fds=True,
+        env=terminal_environment(Path(isolated_home.name)),
     )
     os.close(slave)
     output = bytearray()
@@ -211,21 +216,22 @@ def pick(prompt, options, **kwargs):
             proc.kill()
             proc.wait(timeout=2)
         os.close(master)
+        isolated_home.cleanup()
 
 
 def test_terminal_restores_underlying_filtered_selection_marks_and_scroll():
     result, _ = run_terminal("""
 state = PickerState(query='item', selected_index=14, scroll=10, marked_indices={12, 14, 99})
 options = ['Other'] + [f'item {i:02}' for i in range(20)]
-first = pick('First', options, state=state, multi_select=True)
+first = pick('First', options, state=state, multi_select=True, key_fn=lambda key, index: key == 'CTRL_O')
 saved = asdict(state)
 second = pick('Second', options, state=state, multi_select=True)
 print('RESULT:' + json.dumps([first, saved, second, asdict(state)], default=sorted) + 'END_RESULT', flush=True)
-""", [(b"First", b"\x1b[B\x1b[H\x1b[D\x1b[D"), (b"Second", b"\r")])
+""", [(b"First", b"\x1b[B\x0f"), (b"Second", b"\r")])
     first, saved, second, restored = result
-    assert first == -3
+    assert first == -6
     assert saved["query"] == "item"
-    assert saved["selected_index"] == 15
+    assert saved["selected_index"] == 13
     assert saved["scroll"] > 0
     assert saved["marked_indices"] == [12, 14]
     assert second == [12, 14]
@@ -328,17 +334,17 @@ print('RESULT:' + json.dumps(value) + 'END_RESULT', flush=True)
     assert result == "q"
 
 
-def test_terminal_structured_printable_q_filters_options():
+def test_terminal_q_quits_outside_filter():
     result, _ = run_terminal("""
 state = PickerState()
 value = pick('PrintableTest', ['Other', 'Quartz'], state=state, return_on_quit=True)
 print('RESULT:' + json.dumps([value, state.query, state.selected_index]) + 'END_RESULT', flush=True)
-""", [(b"PrintableTest", b"q\r")])
-    assert result == [1, "q", 1]
+""", [(b"PrintableTest", b"q")])
+    assert result == [-5, "", 0]
 
 
 @pytest.mark.parametrize("structured", [False, True])
-def test_terminal_buffered_filter_survives_structured_restart(structured):
+def test_terminal_restart_quarantines_buffered_input(structured):
     result, _ = run_terminal(f"""
 import termios
 original_attrs = termios.tcgetattr(0)
@@ -350,7 +356,7 @@ second = pick('RestartAfter', ['Other', 'Quartz'], state=state, structured={stru
 restored_after = termios.tcgetattr(0) == original_attrs
 print('RESULT:' + json.dumps([first, second, state.query, restored_between, restored_after]) + 'END_RESULT', flush=True)
 """, [(b"RestartBefore", b"\x0fquartz"), (b"RestartAfter", b"\r")])
-    assert result == [-6, 1, "quartz", True, True]
+    assert result == [-6, 0, "", True, True]
 
 
 def test_terminal_structured_callback_exception_restores_terminal():

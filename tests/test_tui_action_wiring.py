@@ -24,7 +24,7 @@ def make_context(*actions, pending=False, tabs=False):
     context = SimpleNamespace(
         view=spec,
         session=SimpleNamespace(
-            navigation=object() if pending else None, cancel_navigation=lambda: None, position=SimpleNamespace(query="")
+            input_blocked=pending, navigation=object() if pending else None, cancel_navigation=lambda: None, position=SimpleNamespace(query="")
         ),
         emit=lambda *args: events.append(args),
         tab=lambda *args: tab_changes.append(args),

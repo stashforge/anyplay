@@ -247,7 +247,8 @@ class MoviesProvider(MovieProvider):
         successful_apis = 0
         target_apis = 7  # We want at least 7 working APIs total
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+        from ..core.workers import DaemonExecutor
+        with DaemonExecutor(max_workers=3) as executor:
             active_futures = set()
             primary_futures = set()
             future_indices = {}

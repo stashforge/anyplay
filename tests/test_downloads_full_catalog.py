@@ -237,7 +237,7 @@ class TestDownloadsFullCatalog(unittest.TestCase):
             return -2
 
         def select_settings(flags, ui, *, read_view, switch_translation, information, activate=None,
-                            ready=None, can_activate=None):
+                            ready=None, can_activate=None, **kwargs):
             from media_cli.app.details_menu_controller import DetailsMenuController, DetailsMenuResult
             from media_cli.ui.view_picker import run_view_session
 

@@ -29,7 +29,7 @@ def test_startup_loads_configuration_once_and_keeps_resolved_directory(monkeypat
     monkeypatch.setattr(orchestrator, "configure_file_logging", lambda **kw: None)
     monkeypatch.setattr(orchestrator, "set_incognito_history_allowed", lambda *a: None)
     monkeypatch.setattr(orchestrator, "get_provider", Mock(side_effect=AssertionError("Unused default provider initialized")))
-    monkeypatch.setattr(orchestrator, "_resolve_quit_with_active_downloads", lambda: "QUIT")
+    monkeypatch.setattr(orchestrator, "_resolve_quit_with_active_downloads", lambda **kwargs: "QUIT")
     monkeypatch.setattr("shutil.which", lambda _: None)
     monkeypatch.setattr(app_core, "_ipc_player", SimpleNamespace(quit=lambda: None))
 

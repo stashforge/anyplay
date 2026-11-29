@@ -35,10 +35,10 @@ def run_fresh(code, home):
 
 
 @pytest.mark.parametrize(("arguments", "exit_code", "text"), [
-    (["--help"], 0, "Main commands"),
-    (["--version"], 0, "anyplay 0.9.2"),
+    (["--help"], 0, "Commands:"),
+    (["--version"], 0, "anyplay " + __import__("media_cli").__version__),
     (["search", "--help"], 0, "Search query"),
-    (["search", "senshi:", "--help"], 0, "Senshi"),
+    (["search", "anipm:", "--help"], 0, "AniPM"),
     (["companion", "--help"], 0, "pair"),
     (["health", "--help"], 0, "reports"),
     (["health", "reports"], 0, "No saved health reports yet."),
@@ -91,13 +91,13 @@ application = ModuleType('media_cli.cli.application')
 seen = []
 def dispatch(parsed):
     args, parser = parsed
-    assert args.command == 'search' and args.provider == 'senshi'
+    assert args.command == 'search' and args.provider == 'anipm'
     assert args.query == ['bocchi'] and args.debug
     seen.append(args)
     return 7
 application.run = dispatch
 sys.modules[application.__name__] = application
-sys.argv = ['anyplay', 'search', 'senshi:bocchi', '--debug']
+sys.argv = ['anyplay', 'search', 'anipm:bocchi', '--debug']
 from media_cli.cli.main import run
 assert run() == 7
 assert len(seen) == 1

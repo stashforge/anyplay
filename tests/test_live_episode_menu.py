@@ -169,3 +169,17 @@ def test_episode_watched_uses_header_label_progress(monkeypatch, episode_menu, p
 
     monkeypatch.setattr(playback_episodes, "run_details_menu", pick)
     assert playback_episodes.handle_episode_state(CliFlags(), ui, ms, {}, args, "sub", None) == "DETAILS"
+
+
+def test_known_episode_numbers_never_use_row_position_as_watched_progress(monkeypatch, episode_menu):
+    ui, ms, args = episode_menu
+    ui.ui_show_ctx.update(_local_progress=3, watched_episodes=['unrelated'],
+                         _episode_labels={'first': '10', 'second': '2', 'third': '12'})
+    def pick(flags, ui, **hooks):
+        items = hooks['read_view']().items
+        watched = [any(run.role == 'episode.watched' for run in getattr(item.label, 'runs', ()))
+                   for item in items]
+        assert watched == [False, True, False]
+        return DetailsMenuResult('back')
+    monkeypatch.setattr(playback_episodes, 'run_details_menu', pick)
+    assert playback_episodes.handle_episode_state(CliFlags(), ui, ms, {}, args, 'sub', None) == 'DETAILS'

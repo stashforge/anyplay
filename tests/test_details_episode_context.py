@@ -182,7 +182,7 @@ def test_completed_anilist_details_groups_tracking_above_playback(episode_contex
     # View items are logical bottom-up order; the terminal displays their reverse.
     visible = list(reversed(c.views[-1].items))
     assert [item.label for item in visible] == [
-        'OP/ED Songs', 'Change Match', 'Mirrors', 'Playback', 'Download',
+        'Watch order', 'OP/ED Songs', 'Change Match', 'Mirrors', 'Playback', 'Download',
         'Rate', 'Status', 'Progress', 'Mark Unwatched', 'Episodes', 'Binge', 'Start Rewatch',
     ]
     assert next(item for item in visible if item.label == 'Episodes').reference == 'EPISODES'

@@ -1954,6 +1954,7 @@ def handle_play_state(
             outcome, selected = run_playback_menu(app_core._ipc_player, [], "Select mirror", picker=picker)
             return outcome, ms.selected_stream if selected is not None else None
 
+        from ..state.config import configured_player
         player = app_core._ipc_player
         previous_menu = getattr(player, "playback_menu", None)
         if player is not None:
@@ -1967,6 +1968,8 @@ def handle_play_state(
                 custom_skip_intervals=custom_skip_intervals,
                 start_time_override=start_time_override,
                 cancel_check=cancel_check,
+                player=getattr(args, "player", None),
+                configured_player=configured_player(cfg),
             )
         finally:
             if player is not None:

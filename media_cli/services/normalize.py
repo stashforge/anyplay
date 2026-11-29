@@ -10,6 +10,20 @@ def _fuzzy_date(media, field):
     return {"year": d.get("year"), "month": d.get("month"), "date": d.get("day")}
 
 
+def _header_extras(media):
+    extras = {}
+    end = _fuzzy_date(media, 'endDate')
+    if end:
+        extras['airedEnd'] = end
+    if media.get('duration'):
+        extras['durationMinutes'] = media['duration']
+    if media.get('source'):
+        extras['sourceMaterial'] = media['source']
+    if isinstance(media.get('studios'), dict):
+        extras['studios'] = [node['name'] for node in media['studios'].get('nodes') or [] if node.get('name')]
+    return extras
+
+
 def normalize_media(media, *, list_name=None, entry=None):
     titles = media.get("title") or {}
     quarter = media.get("season")
@@ -17,6 +31,7 @@ def normalize_media(media, *, list_name=None, entry=None):
 
     show = {
         "_id": str(media["id"]),
+        "aniListId": str(media["id"]),
         "malId": media.get("idMal"),
         "name": main_name,
         "romajiName": titles.get("romaji") or "",
@@ -45,6 +60,9 @@ def normalize_media(media, *, list_name=None, entry=None):
         "episodeCount": media.get("episodes"),
         "thumbnail": (media.get("coverImage") or {}).get("large"),
     }
+    show.update(_header_extras(media))
+    if "relations" in media:
+        show["relations"] = media["relations"]
     if entry:
         show["_anilist_progress"] = entry.get("progress")
         if entry.get("updatedAt") is not None:
@@ -84,6 +102,9 @@ def apply_media_update(anime, media):
     anime["aniListId"] = str(
         media.get("id") or media_id(anime) or ""
     )
+    anime.update(_header_extras(media))
+    if "relations" in media:
+        anime["relations"] = media["relations"]
     titles = media.get("title") or {}
     if titles.get("english"):
         anime["englishName"] = titles["english"]

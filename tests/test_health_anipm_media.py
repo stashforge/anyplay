@@ -12,7 +12,7 @@ def test_anipm_http_policy_is_scoped(url,expected):
     assert media_destination_allowed('anipm',url) is expected
 
 
-def test_supplied_http_policy_is_used_without_replacing_senshi(monkeypatch):
+def test_supplied_http_policy_is_scoped_and_retired_provider_is_rejected(monkeypatch):
     from media_cli.health import http_media
     from media_cli.services import requirements
     from types import SimpleNamespace
@@ -20,7 +20,7 @@ def test_supplied_http_policy_is_used_without_replacing_senshi(monkeypatch):
     client=http_media.HTTPFetcher(allowed=lambda url:url=='https://media.settlar.io/test')
     assert client.allowed('https://media.settlar.io/test')
     assert not client.allowed('https://s-1.bcdn1.se/test')
-    assert http_media.media_destination_allowed('senshi','https://s-1.bcdn1.se/test')
+    assert not http_media.media_destination_allowed('senshi','https://s-1.bcdn1.se/test')
     assert not http_media.media_destination_allowed('senshi','https://media.settlar.io/test')
 
 

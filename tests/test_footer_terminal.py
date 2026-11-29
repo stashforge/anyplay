@@ -8,7 +8,7 @@ from test_ui_view_terminal import Terminal
 
 
 def footer_write(output, marker=b'Enter=select'):
-    rows = re.findall(rb'\x1b\[\d+;1H\x1b\[2K(.*?)(?=\x1b\[\d+;\d+H|\Z)', output, re.S)
+    rows = re.findall(rb'\x1b\[\d+;\d+H\x1b\[2K(.*?)(?=\x1b\[\d+;\d+H|\Z)', output, re.S)
     return next(row.decode() for row in reversed(rows) if marker in row)
 
 
@@ -32,7 +32,7 @@ finish(picker_module.tui_pick(flags, ui, 'Search Anime', ['Example'], header_fn=
 '''
     with Terminal(tmp_path, script, columns=160) as terminal:
         terminal.until(b'Enriching metadata...')
-        terminal.until(b'\033[35;160H')
+        terminal.until(b'\033[35;140H')
         active = footer_write(bytes(terminal.output))
         assert set(foreground_at(active, 'Enriching metadata...')) == {(36,)}
         for token in ('Anikoto', 'Enter=select', 'Esc=quit'):
@@ -41,7 +41,7 @@ finish(picker_module.tui_pick(flags, ui, 'Search Anime', ['Example'], header_fn=
         terminal.cursor = offset
         os.write(terminal.master, b'\x1b[15~')
         terminal.until(b'Enter=select')
-        terminal.until(b'\033[35;160H')
+        terminal.until(b'\033[35;140H')
         idle = footer_write(bytes(terminal.output[offset:]))
         assert 'Enriching metadata...' not in idle
         for token in ('Enter=select', 'Esc=quit'):
@@ -51,7 +51,7 @@ finish(picker_module.tui_pick(flags, ui, 'Search Anime', ['Example'], header_fn=
 
 
 @pytest.mark.parametrize("outcome", ("complete", "fail", "cancel"))
-def test_shared_footer_colors_in_actual_terminal(tmp_path, outcome):
+def test_structured_compatibility_footer_colors_in_actual_terminal(tmp_path, outcome):
     gate = tmp_path / 'finish-loading'
     script = f'''
 from pathlib import Path
@@ -71,11 +71,11 @@ def complete():
 session = ViewSession(source)
 session.apply(BeginNavigation('source', session.generation, 'request', 'Fetching artist'))
 threading.Thread(target=complete, daemon=True).start()
-finish(run_view_session(flags, ui, session, poster_manager=manager))
+finish(run_view_session(flags, ui, session, picker=picker_module.terminal_pick, poster_manager=manager))
 '''
     with Terminal(tmp_path, script, columns=160) as terminal:
         terminal.until(b'Fetching artist')
-        terminal.until(b'\033[35;160H')
+        terminal.until(b'\033[35;140H')
         active = footer_write(bytes(terminal.output), marker=b'Esc=back')
         assert set(foreground_at(active, 'Fetching artist')) == {(36,)}
         assert set(foreground_at(active, 'Anikoto')) == {(38, 5, 244)}
@@ -87,7 +87,7 @@ finish(run_view_session(flags, ui, session, poster_manager=manager))
             os.write(terminal.master, b'\x1b')
         gate.touch()
         terminal.until(b'Enter=select')
-        terminal.until(b'\033[35;160H')
+        terminal.until(b'\033[35;140H')
         idle = footer_write(bytes(terminal.output[offset:]))
         assert 'Fetching artist' not in idle
         if outcome == 'fail':

@@ -284,7 +284,9 @@ UiCommand: TypeAlias = (
     | UpdateFooter
     | ExitSession
 )
-BackgroundCommand: TypeAlias = UpdateItems | UpdateStatus | UpdateFooter | ReplaceView | CompleteNavigation | FailNavigation
+BackgroundCommand: TypeAlias = (
+    UpdateItems | UpdateStatus | UpdateFooter | ReplaceView | CompleteNavigation | FailNavigation
+)
 HandlerResult: TypeAlias = UiCommand | tuple[UiCommand, ...] | list[UiCommand] | None
 EventHandler: TypeAlias = Callable[[UiEvent], HandlerResult]
 _COMMAND_TYPES = (
@@ -324,8 +326,13 @@ class _FrameHandoff:
 
 class ViewSession:
     def __init__(
-        self, initial_view: ViewSpec, handle_event: EventHandler | None = None, *, max_pending: int = 256,
-        clock: Callable[[], float] = time.monotonic, loading_delay: float = 0.15,
+        self,
+        initial_view: ViewSpec,
+        handle_event: EventHandler | None = None,
+        *,
+        max_pending: int = 256,
+        clock: Callable[[], float] = time.monotonic,
+        loading_delay: float = 0.15,
     ) -> None:
         _view(initial_view)
         _integer(max_pending, "max_pending", 1)
@@ -383,12 +390,18 @@ class ViewSession:
     def _begin_loading(self, pending: BeginNavigation, view: ViewSpec) -> None:
         if self._loading is None:
             raise RuntimeError("Navigation loading requires a bound lifecycle")
-        self.navigation_token = self._loading.start(LoadingTaskSpec(
-            pending.request_id, LoadingOwner(pending.view_id, pending.generation), pending.message,
-            LoadingInteraction.BLOCKING, LoadingPlacement.FOOTER,
-            ActionBindings(tuple(ResolvedAction(action) for action in view.actions)),
-            delay=self._loading_delay, transition=True,
-        ))
+        self.navigation_token = self._loading.start(
+            LoadingTaskSpec(
+                pending.request_id,
+                LoadingOwner(pending.view_id, pending.generation),
+                pending.message,
+                LoadingInteraction.BLOCKING,
+                LoadingPlacement.FOOTER,
+                ActionBindings(tuple(ResolvedAction(action) for action in view.actions)),
+                delay=self._loading_delay,
+                transition=True,
+            )
+        )
 
     def loading_snapshot(self, *, feedback: bool = False) -> LoadingSnapshot | None:
         lifecycle = self.loading
@@ -468,13 +481,17 @@ class ViewSession:
                 raise RuntimeError("Accepted navigation completion requires a pending request")
             if self._loading is not None and self.navigation_token is not None:
                 self._loading.apply(FinishLoading(self.navigation_token))
-            self._handoff = _FrameHandoff(source_frame, (self.current.id, self.generation), command.replace_current, previous)
+            self._handoff = _FrameHandoff(
+                source_frame, (self.current.id, self.generation), command.replace_current, previous
+            )
         elif isinstance(command, FailNavigation) and self._loading is not None and self.navigation_token is not None:
             self._loading.apply(FailLoading(self.navigation_token, command.message))
             self.navigation_token = None
             self._handoff = None
-        elif (previous is not None and self.navigation is None) or self.exited or (
-            self._handoff is not None and self._handoff.destination != (self.current.id, self.generation)
+        elif (
+            (previous is not None and self.navigation is None)
+            or self.exited
+            or (self._handoff is not None and self._handoff.destination != (self.current.id, self.generation))
         ):
             self._clear_loading()
         return True
@@ -658,8 +675,14 @@ class ViewSession:
                 return False
             if event.value in {"increase", "decrease"}:
                 item = self.item(event.item_id)
-                if (self.input_blocked or self.current.state == "loading" or event.item_id is None or item is None
-                        or not item.selectable or not item.adjustable):
+                if (
+                    self.input_blocked
+                    or self.current.state == "loading"
+                    or event.item_id is None
+                    or item is None
+                    or not item.selectable
+                    or not item.adjustable
+                ):
                     return False
         if event.kind == "back" and self._handoff is not None:
             return self.cancel_navigation()
@@ -704,7 +727,9 @@ class ViewSession:
         if self.navigation is None and self._handoff is None:
             return False
         if self.navigation is not None:
-            _LOG.debug("Navigation cancelled: source=%s request=%s", self.navigation.view_id, self.navigation.request_id)
+            _LOG.debug(
+                "Navigation cancelled: source=%s request=%s", self.navigation.view_id, self.navigation.request_id
+            )
         if self._handoff is not None:
             if self._handoff.replace_current:
                 self._stack[-1] = self._handoff.source
@@ -744,7 +769,13 @@ class ViewSession:
                 command.expected_images,
             )
         elif isinstance(command, (ReplaceView, UpdateStatus, UpdateFooter)):
-            kind = "replace" if isinstance(command, ReplaceView) else "footer" if isinstance(command, UpdateFooter) else "status"
+            kind = (
+                "replace"
+                if isinstance(command, ReplaceView)
+                else "footer"
+                if isinstance(command, UpdateFooter)
+                else "status"
+            )
             key = (kind, command.view_id, command.generation)
         elif isinstance(command, (CompleteNavigation, FailNavigation)):
             key = ("navigation", command.view_id, command.generation, command.request_id)

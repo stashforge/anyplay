@@ -87,7 +87,7 @@ def test_shared_screen_opens_empty_manager_with_shortcut(monkeypatch):
     keys = iter(['ALT_D', 'ESC'])
     opened = []
     monkeypatch.setattr(screen_chrome, 'borrow_terminal', terminal)
-    monkeypatch.setattr(screen_chrome.os, 'get_terminal_size', lambda fd: __import__('os').terminal_size((80, 24)))
+    monkeypatch.setattr(screen_chrome.os, 'get_terminal_size', lambda fd=None: __import__('os').terminal_size((80, 24)))
     monkeypatch.setattr(screen_chrome.select, 'select', lambda *args: ([0], [], []))
     monkeypatch.setattr(screen_chrome, 'get_key', lambda fd: next(keys))
     monkeypatch.setattr(screen_chrome, 'write_terminal', lambda text: None)
@@ -116,7 +116,7 @@ def test_manager_shared_surface_return_preserves_unchanged_rows(monkeypatch):
     from media_cli.ui.list_screen import ScreenFrame
     output = []
     monkeypatch.setattr('media_cli.ui.download_surface.write_terminal', output.append)
-    monkeypatch.setattr('media_cli.ui.download_surface.os.get_terminal_size', lambda fd: __import__('os').terminal_size((80, 24)))
+    monkeypatch.setattr('media_cli.ui.download_surface.os.get_terminal_size', lambda fd=None: __import__('os').terminal_size((80, 24)))
     frame_surface.invalidate_text()
     surface = DownloadSurface(SimpleNamespace(fileno=lambda: 0))
     rows, _ = queue_frame((), width=80, height=24)

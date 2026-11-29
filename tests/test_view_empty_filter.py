@@ -27,7 +27,7 @@ view = ViewSpec('results', 'Choose', (
 def handle(event):
     if event.kind == 'action' and event.value == 'refresh_view':
         refreshes.append(dict(selected=session.position.selected_id, hovered=ui.hovered_show_obj))
-        print('GLOBAL-REFRESH', flush=True)
+        terminal_marker('GLOBAL-REFRESH')
     elif event.kind == 'action':
         item = session.item(event.item_id)
         if item is not None:
@@ -39,9 +39,9 @@ selected = run_view_session(flags, ui, session, poster_manager=manager)
 finish(dict(selected=selected, row_actions=row_actions, refreshes=refreshes, query=session.position.query))
 """.replace("IMAGES", repr(images))
     with Terminal(tmp_path, source, columns=160) as terminal:
-        terminal.send_after(b"ALPHA-METADATA", b"zzzz")
+        terminal.send_after(b"ALPHA-METADATA", b"/zzzz")
         terminal.until(b"No matching results")
-        terminal.send_after(b"COMMON-CONTEXT", b"\x12\x1b[3~\x0f\r\x1b[15~")
+        os.write(terminal.master, b"\x12\x1b[3~\x0f\r\x1b[15~")
         empty_output = terminal.until(b"GLOBAL-REFRESH")
         assert all(marker not in empty_output for marker in (b"ALPHA-TITLE", b"ALPHA-METADATA",
                                                              b"ALPHA-CONTEXT", b"COVER-SENTINEL"))

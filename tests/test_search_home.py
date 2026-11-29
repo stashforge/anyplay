@@ -130,17 +130,23 @@ def test_compact_wordmark_and_provider_taglines():
     assert search_tagline("Torrents", "torrent") == "Find a torrent and choose what to play."
 
 
-def test_history_keys_never_navigate_menu_and_cursor_blinks():
+def test_arrows_use_focused_area_and_cursor_only_blinks_in_input():
     from media_cli.core.terminal import strip_ansi
-    state = SearchHomeState(focus=2, history=("erased",))
+    state = SearchHomeState(focus=2, history=("previous",))
     state.key("UP")
-    assert state.focus == 0 and state.query == "erased"
+    assert state.focus == 1 and state.query == ""
+    menu_shown = search_home_lines(state, "AniPM", 80, 30, cursor_visible=True)
+    menu_hidden = search_home_lines(state, "AniPM", 80, 30, cursor_visible=False)
+    assert menu_shown == menu_hidden
+    assert any("↑↓ move menu" in strip_ansi(line) for line in menu_shown)
+    state.key("SHIFT_TAB")
+    state.key("UP")
+    assert state.focus == 0 and state.query == "previous"
     shown = search_home_lines(state, "AniPM", 80, 30, cursor_visible=True)
     hidden = search_home_lines(state, "AniPM", 80, 30, cursor_visible=False)
     assert shown != hidden
-    assert [strip_ansi(line) for line in shown] == [strip_ansi(line) for line in hidden]  # blinking never shifts the layout
-    assert "tab/↑↓" not in strip_ansi(shown[-1])
-    assert any("↑↓ browse history" in strip_ansi(line) and "\033[38;5;240m" in line for line in shown)
+    assert [strip_ansi(line) for line in shown] == [strip_ansi(line) for line in hidden]
+    assert any("↑↓ browse history" in strip_ansi(line) for line in shown)
 
 
 def test_escape_clears_from_menu_without_exiting():
@@ -239,3 +245,71 @@ def test_editable_sanitizer_preserves_spaces_without_terminal_sequences():
     from media_cli.core.terminal import sanitize_input_text
     assert sanitize_input_text('  a  b  ') == '  a  b  '
     assert sanitize_input_text('a\x1b[31mb\n') == 'ab '
+
+
+def test_shift_tab_uses_decoded_key_and_cycles_backwards_without_editing():
+    state = SearchHomeState(query="slime", cursor=3)
+    for expected in (3, 2, 1, 0):
+        state.key("SHIFT_TAB")
+        assert state.focus == expected
+        assert state.query == "slime" and state.cursor == 3
+    for expected in (1, 2, 3, 0):
+        state.key("TAB")
+        assert state.focus == expected
+
+
+def test_menu_arrows_stay_in_menu_and_typing_restores_input_history_keys():
+    state = SearchHomeState(query="ab", cursor=1, focus=1, history=("previous",))
+    state.key("UP")
+    assert state.focus == 1
+    state.key("DOWN"); state.key("DOWN"); state.key("DOWN")
+    assert state.focus == 3 and state.key("ENTER") == "providers"
+    state.key("LEFT"); state.key("RIGHT"); state.key("HOME"); state.key("END")
+    assert state.cursor == 1
+    state.key("x")
+    assert state.focus == 0 and state.query == "axb" and state.cursor == 2
+    state.key("UP")
+    assert state.query == "previous" and state.focus == 0
+
+
+def test_real_terminal_shift_tab_then_arrows_open_downloads(tmp_path):
+    from test_ui_view_terminal import Terminal
+    script = '''
+from media_cli.ui.search_home import SearchHomeState, run_search_home
+state = SearchHomeState(query="slime", cursor=5)
+action = run_search_home(state, "AniPM")
+finish(dict(action=action, query=state.query, focus=state.focus))
+'''
+    with Terminal(tmp_path, script) as terminal:
+        terminal.send_after(b"Providers", b"\x1b[Z\x1b[A\r")
+        assert terminal.result() == {"action": "downloads", "query": "slime", "focus": 2}
+
+
+def test_down_outside_history_preserves_query_and_cursor():
+    state = SearchHomeState(query="new draft", cursor=3, history=("recent",))
+    state.key("DOWN")
+    assert (state.query, state.cursor, state.history_index) == ("new draft", 3, -1)
+
+
+def test_history_round_trip_restores_draft_and_cursor():
+    state = SearchHomeState(query="new draft", cursor=3, history=("recent", "older"))
+    for key, expected in (("UP", "recent"), ("UP", "older"), ("UP", "older"),
+                          ("DOWN", "recent"), ("DOWN", "new draft"), ("DOWN", "new draft")):
+        state.key(key)
+        assert state.query == expected
+    assert state.cursor == 3
+
+
+def test_editing_recalled_history_becomes_new_draft():
+    state = SearchHomeState(query="draft", cursor=5, history=("recent",))
+    state.key("UP")
+    state.key("!")
+    state.key("DOWN")
+    assert state.query == "recent!"
+    state.key("UP")
+    state.key("DOWN")
+    assert state.query == "recent!"
+    state.key("ESC")
+    state.key("UP")
+    state.key("DOWN")
+    assert state.query == "" and state.cursor == 0

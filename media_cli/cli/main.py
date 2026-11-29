@@ -30,6 +30,9 @@ def run():
                 preview_args.append('--debug')
             parsed = parse_cli_args(preview_args)
             args, parser = parsed
+        if args.command == "order":
+            from .watch_order import handle_order_command
+            return handle_order_command(args)
         if args.command == "service":
             from .service import handle_service_command
 

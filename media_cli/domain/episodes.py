@@ -582,7 +582,7 @@ def create_episode_entry(
     elif re.search(r"\bova\b", lower_identity):
         kind = "ova"
 
-    return {
+    entry = {
         "id": raw_id,
         "url": raw_url,
         "number": num_val,
@@ -598,6 +598,15 @@ def create_episode_entry(
         "kind": kind,
         "translation_type": ttype,
     }
+    # Keep provider dates tied to stable episode IDs through repeated catalogue
+    # normalization. No date or timezone is inferred when the provider omits it.
+    if isinstance(item, dict):
+        from copy import deepcopy
+        for key in ("date", "date_kind", "date_iso", "date_precision"):
+            value = item.get(key)
+            if value is not None and value != "":
+                entry[key] = deepcopy(value)
+    return entry
 
 
 def build_episode_map(

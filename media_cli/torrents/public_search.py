@@ -1,5 +1,6 @@
 """Public indexes used by standalone torrent search; no peer or payload access."""
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import as_completed
+from ..core.workers import DaemonExecutor
 from html.parser import HTMLParser
 import logging
 import re
@@ -113,7 +114,7 @@ def search_public_torrents(query, *, config=None, fetchers=None, progress=None):
     def eligible(item):
         return ((item.seeders is None and config.allow_unknown_seeders) or
                 (item.seeders is not None and item.seeders >= config.min_seeders))
-    with ThreadPoolExecutor(max_workers=3, thread_name_prefix='torrent-index') as pool:
+    with DaemonExecutor(max_workers=3, max_pending=max(1, len(fetchers))) as pool:
         tasks = {pool.submit(fetch, query, config.limit, config.offset): name for name, fetch in fetchers.items()}
         for task in as_completed(tasks):
             name = tasks[task]

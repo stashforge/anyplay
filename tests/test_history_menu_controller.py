@@ -201,14 +201,14 @@ from media_cli.app.history_menu_controller import run_history_menu
 from media_cli.ui.view_position_memory import SavedViewPosition
 owner, worker_threads, accepted = threading.get_ident(), [], []
 inbox = SimpleQueue()
-entries = [dict(show=dict(_id='one', _provider='example', name='Same title'),
+entries = [dict(show=dict(_id='one', _provider='example', name='Same title', _metadata_updated_at=140),
                 translation_type='sub', timestamp=140)]
 ui._view_positions = {('history',): SavedViewPosition('history:example:one:sub', 'Same', 0, 2, 'All')}
 def refresh(reference):
     draft = deepcopy(entries)
     def work():
         worker_threads.append(threading.get_ident())
-        draft[0]['timestamp'] = 200
+        draft[0]['show']['_metadata_updated_at'] = 200
         inbox.put(draft)
     threading.Thread(target=work, daemon=True).start()
 def poll():
@@ -274,7 +274,7 @@ def test_history_tab_keys_route_in_the_correct_direction(tmp_path, key, expected
 from media_cli.app.history_menu_view import build_history_view
 from media_cli.app.history_menu_controller import run_history_menu
 state = {'mode': 'Active'}
-entries = (dict(show=dict(_id='one', _provider='example', name='Example', _local_progress=0),
+entries = (dict(show=dict(_id='one', _provider='example', name='Example', _local_progress=0, _metadata_updated_at=140),
                 translation_type='sub', timestamp=140),)
 def read():
     return build_history_view(entries, mode=state['mode'], total_count=1, now=200, show_cover=False)

@@ -122,6 +122,15 @@ def observe_release(state, entry, *, send=notify, defer=False, first_only=False,
     first_key = f'first:{identity(show)}'
     if first_only:
         eligible = first_key not in delivered and count >= 1 and (previous == 0 or (confirmed_event and event.get("previous") == 0) or entry.get("_notify_first_expected", False))
+    # A repaired empty catalogue is not evidence that a finished show's entire
+    # season just released. Apply this after recovery/Planning eligibility too.
+    status = str(show.get('status') or show.get('_anilist_status') or '').upper()
+    finished = status in {'FINISHED', 'COMPLETED', 'ENDED', 'FINISHED AIRING'}
+    event_previous = event.get('previous') if confirmed_event else previous
+    if finished and (previous is None or previous == 0 or event_previous == 0):
+        eligible = False
+        pending.pop(event_key, None)
+        log.info("Release baseline repaired %s: finished catalogue previous=%s available=%s", key, event_previous, count)
     duplicate = f'{identity(show)}:{entry.get("translation_type", "sub")}:{count:g}'
     if eligible and event_key not in delivered and duplicate not in delivered:
         pending.setdefault(event_key, {'name': get_show_display_title(show), 'available': available, 'duplicate': duplicate, 'first_key': first_key if first_only else None})

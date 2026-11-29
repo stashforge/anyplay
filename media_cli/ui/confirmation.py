@@ -100,7 +100,7 @@ def confirm_view_action(
                                        details=fields.metadata, width=width, theme=theme)
         from .screen_chrome import list_header_context
         title, badge, _context = list_header_context(view.screen_title or view.prompt, view.context, badge=view.screen_badge)
-        presentation = {"screen_title": title, "badge": badge, "layout": getattr(ui, "tui_layout", "bottom"),
+        presentation = {"screen_title": title, "badge": badge, "layout": "top",
                         "info_fn": details, "shortcuts_fn": lambda _index: ()}
 
     from .view_picker import active_view_session, run_view_session

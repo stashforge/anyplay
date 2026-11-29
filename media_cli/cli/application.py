@@ -13,6 +13,11 @@ startup_checkpoint("imports")
 
 
 def _cleanup():
+    # Stop owned image tools before deleting incognito files. Late network jobs
+    # cannot start a new converter after this point.
+    if 'media_cli.ui.image_process' in sys.modules:
+        from ..ui.image_process import shutdown as shutdown_image_processes
+        shutdown_image_processes()
     try:
         from ..app.details_catalog import catalog_jobs
         catalog_jobs.shutdown()

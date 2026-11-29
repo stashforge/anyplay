@@ -27,6 +27,7 @@ and calling :func:`reset_caches`.
 """
 
 import os
+from threading import Lock
 import shutil
 import tempfile
 import time
@@ -527,6 +528,13 @@ HISTORY_SHOW_STRIP_KEYS = ANILIST_HISTORY_STRIP_KEYS | {
 
 def sanitize_show_for_history(show):
     stored = dict(show or {})
+    from ..domain.episode_dates import cache_release_observations
+    for ttype, episodes in (stored.get("_episodes_map_by_ttype") or {}).items():
+        if ttype in ("sub", "dub", "raw") and isinstance(episodes, dict):
+            cache_release_observations(stored, ttype, episodes)
+    active_type = stored.get("_episode_ids_ttype")
+    if active_type in ("sub", "dub", "raw") and isinstance(stored.get("_episodes_map"), dict):
+        cache_release_observations(stored, active_type, stored["_episodes_map"])
     from ..domain.episodes import episode_display_summary
     from ..domain.metadata import provider_status_is_authoritative
 
@@ -887,6 +895,7 @@ def save_refreshed_history(history):
 
 @_history_transaction
 def patch_history_entry_show(show_id, ttype, updated_show, *, fields=None):
+    from copy import deepcopy
     from ..domain.titles import title_provider_key
 
     if not show_id:
@@ -896,17 +905,17 @@ def patch_history_entry_show(show_id, ttype, updated_show, *, fields=None):
     changed = False
     str_show_id = str(show_id)
     safe_keys = {
-        "_episode_display",
+        "_episode_display", "_episode_release_observations",
         "status", "episodeCount", "availableEpisodes", "availableEpisodesDetail",
-        "name", "englishName", "romajiName", "nativeName", "thumbnail", "altNames",
-        "type", "season", "airedStart", "airedEnd", "score",
+        "name", "englishName", "romajiName", "nativeName", "thumbnail", "altNames", "preferredAltName",
+        "type", "season", "airedStart", "airedEnd", "durationMinutes", "studios", "sourceMaterial", "score",
         "_episode_ids", "_episode_ids_ttype", "_episode_labels", "_episode_labels_ttype",
         "_episode_catalog_state", "_allanime_checked_at",
         "aniListId", "malId", "_provider", "_provider_id", "_provider_name",
         "description", "genres", "banner", "format",
         "_next_airing_ep", "_next_airing_time", "_next_airing_at",
         "_anilist_score", "_anilist_status", "anilistMatch", "_title_enriched",
-        "_metadata_fields_loaded",
+        "_metadata_fields_loaded", "_metadata_updated_at",
         "_enrichment_attempted",
         "_provider_catalog_checked_at", "_provider_catalog_attempted_at", "_anilist_airing_attempted_at",
         "_provider_catalog_failed_at", "_provider_catalog_refresh_error",
@@ -921,6 +930,7 @@ def patch_history_entry_show(show_id, ttype, updated_show, *, fields=None):
             s = entry.get("show")
             if (s and str(s.get("_id") or s.get("id") or "") == str_show_id
                     and title_provider_key(s) == provider):
+                metadata_before = {key: deepcopy(s.get(key)) for key in history_domain._METADATA_CHANGE_FIELDS}
                 if s is updated_show:
                     changed = True
                 else:
@@ -929,6 +939,9 @@ def patch_history_entry_show(show_id, ttype, updated_show, *, fields=None):
                         if v is not None and s.get(k) != v:
                             s[k] = v
                             changed = True
+                metadata_after = {key: s.get(key) for key in history_domain._METADATA_CHANGE_FIELDS}
+                if metadata_before != metadata_after:
+                    s["_metadata_updated_at"] = int(time.time())
                 if ttype is not None:
                     break
     if changed:
@@ -970,10 +983,10 @@ def _patch_history_entry_state(history, updated_entry):
     entry_keys = {"was_caught_up", "has_new_release"}
     show_keys = {
         "_release_notification",
-        "_episode_display",
+        "_episode_display", "_episode_release_observations",
         "status", "episodeCount", "availableEpisodes", "availableEpisodesDetail",
-        "name", "englishName", "romajiName", "nativeName", "thumbnail", "altNames",
-        "type", "season", "airedStart", "airedEnd", "score",
+        "name", "englishName", "romajiName", "nativeName", "thumbnail", "altNames", "preferredAltName",
+        "type", "season", "airedStart", "airedEnd", "durationMinutes", "studios", "sourceMaterial", "score",
         "_episode_ids", "_episode_ids_ttype", "_episode_labels", "_episode_labels_ttype",
         "_episode_ids_by_ttype", "_episodes_map", "_episodes_map_by_ttype",
         "_episodes_by_number", "_episodes_by_number_by_ttype",
@@ -985,7 +998,7 @@ def _patch_history_entry_state(history, updated_entry):
         "_next_airing_ep", "_next_airing_time", "_next_airing_at",
         "_anilist_score", "_anilist_status", "_anilist_episode_count",
         "anilistMatch", "_title_enriched", "_anilist_search_checked",
-        "_metadata_fields_loaded",
+        "_metadata_fields_loaded", "_metadata_updated_at",
     }
     for entry in history:
         if entry.get("translation_type", "sub") != ttype:
@@ -1098,7 +1111,7 @@ def format_history_entry(h):
 
 
 def format_history_updated_time(h):
-    return history_domain.format_relative_time((h or {}).get("timestamp"))
+    return history_domain.format_relative_time(((h or {}).get("show") or {}).get("_metadata_updated_at"))
 
 
 def history_entry_progress(entry):
@@ -1874,3 +1887,33 @@ def acknowledge_history_release(show, ttype):
         changed = True
     if changed:
         save_refreshed_history(history)
+
+
+# Public franchise metadata only: no account progress, tokens or provider sessions.
+_franchise_cache_lock = Lock()
+
+
+def franchise_metadata_cache(updates=None):
+    """Bounded cross-session cache; atomic writes honor the existing incognito policy."""
+    import json
+    import time
+    path = os.path.join(paths.STATE_DIR, 'cache', 'franchise-metadata.json')
+    with _franchise_cache_lock:
+        try:
+            with open(path, encoding='utf-8') as handle:
+                data = json.load(handle)
+            if not isinstance(data, dict):
+                data = {}
+        except (OSError, ValueError):
+            data = {}
+        now = time.time()
+        data = {key: value for key, value in data.items()
+                if isinstance(value, dict) and isinstance(value.get('expires'), (float, int)) and value['expires'] > now}
+        if updates:
+            data.update(updates)
+            data = dict(sorted(data.items(), key=lambda pair: pair[1]['expires'])[-2048:])
+            try:
+                atomic_write_json(path, data, disabled=is_incognito())
+            except OSError as exc:
+                debug_warn('Could not save franchise metadata cache', exc)
+        return data

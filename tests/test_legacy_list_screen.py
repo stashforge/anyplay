@@ -63,7 +63,7 @@ def test_terminal_page_uses_shared_frame_capacity(tmp_path):
     script = """
 finish(picker_module.tui_pick(flags, ui, 'LEGACY',
     [f'item {i}' for i in range(30)], initial_selected=12,
-    reverse_items=False, return_on_quit=True))
+    return_on_quit=True))
 """
     with Terminal(tmp_path, script, rows=24) as terminal:
         terminal.send_after(b'\x1b[24;100H', b'\x1b[6~\r')
@@ -122,12 +122,12 @@ def test_info_neutralizes_legacy_ansi_and_applies_mint_roles():
     assert strip_ansi(rendered.lines[20]) == 'Genres'
 
 
-def test_layout_controls_anchoring_independently_from_order():
+def test_retired_bottom_layout_uses_fixed_top_anchoring():
     for reverse in (False, True):
         top, _, _ = frame(reverse=reverse, tui_layout='top')
         bottom, _, _ = frame(reverse=reverse, tui_layout='bottom')
         expected = ['three', 'two', 'one'] if reverse else ['one', 'two', 'three']
-        for rendered, start in ((top, 4), (bottom, 13)):
+        for rendered, start in ((top, 4), (bottom, 4)):
             labels = [strip_ansi(line).replace('❯', '').strip() for line in rendered.lines[start:start + 3]]
             assert labels == expected
 

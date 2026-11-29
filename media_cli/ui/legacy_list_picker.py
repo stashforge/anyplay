@@ -59,7 +59,7 @@ class LegacySelection(ListSelection):
 def legacy_list_frame(title, options, visible, selected, *, width, height,
                       header="", query="", cursor=0, scroll=0, reverse=True,
                       poster=None, render_name=None, shortcuts=LEGACY_SHORTCUTS, priority=False,
-                      tui_layout="bottom", action_hint="", chrome=None, tab_viewports=None):
+                      tui_layout="top", action_hint="", chrome=None, tab_viewports=None):
     # Only the final header row carries legacy controls/context/status.
     # Earlier rows remain generic details without domain interpretation.
     details = str(header or "").split("\n")
@@ -74,7 +74,7 @@ def legacy_list_frame(title, options, visible, selected, *, width, height,
                     "render_name": (lambda focus, space, i=i: render_name(i, space))
                     if render_name else None}) for i, label in enumerate(options)],
         "", selected=selected, query=query, cursor=cursor,
-        filtering=bool(query), bottom=tui_layout == "bottom",
+        filtering=bool(query), bottom=False,
     )
     if tab_viewports is not None:
         state._tab_windows = tab_viewports
@@ -112,7 +112,8 @@ def legacy_list_frame(title, options, visible, selected, *, width, height,
             status = role_prefix(MINT_SCREEN_THEME, 'muted') + hint + RESET if hint else ''
             completion = field_completion(query, schema, choices) if cursor == len(query) else ''
     if chrome.get("info_fn") and selected >= 0:
-        info = chrome["info_fn"](selected, width)
+        from .list_screen import info_text_width
+        info = chrome["info_fn"](selected, info_text_width(width, height, bool(poster)))
     heading, badge, summary_context = list_header_context(
         chrome.get("title") or standard_screen_title(sanitize_terminal_text(str(title)), context.split(' · ')),
         () if chrome else context.split(' · '), badge=chrome.get("badge", ""),

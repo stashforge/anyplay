@@ -67,12 +67,12 @@ result = run_view_session(flags, ui, session, poster_manager=manager, theme=APPL
 finish(dict(selected=result))
 """
     with Terminal(tmp_path, source) as terminal:
-        terminal.send_after(b"Enter=Play", b"\x1b[A")
-        output = terminal.until(b"Enter=Download")
+        terminal.send_after(b"enter Play", b"\x1b[A")
+        output = terminal.until(b"enter Download")
         assert b"=Delete" not in output
         terminal.cursor = len(terminal.output)
         os.write(terminal.master, b"\x1b[B")
-        terminal.until(b"Enter=Play")
-        terminal.until(b"Delete/Ctrl+D=Delete")
+        terminal.until(b"enter Play")
+        assert b"Delete/Ctrl+D=Delete" not in terminal.output  # Extended keys live in the key guide.
         os.write(terminal.master, b"\r")
         assert terminal.result() == {"selected": "episode:sub:one"}

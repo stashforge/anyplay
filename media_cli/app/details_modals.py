@@ -204,7 +204,7 @@ def handle_update_progress_state(
             information=lambda: app_core.make_single_show_info_fn(s, ui)(0),
             action_handlers={"flip": lambda _reference: _progress_tab_fn()},
             presentation={
-                "layout": cfg.get("tui_layout", "bottom"), "badge": provider_label(s),
+                "layout": "top", "badge": provider_label(s),
                 "screen_title": f"{mode_label(ui, ms)} · Progress", "summary_noun": "episodes",
                 "placeholder": "Filter progress…", "empty": "No matching episodes",
                 "info_fn": lambda _index, width: library_info_lines(s, ttype_local, width),

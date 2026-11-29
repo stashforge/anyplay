@@ -43,7 +43,7 @@ def foreground_at(text, needle):
 
 
 def test_search_loading_reset_does_not_brighten_navigation(monkeypatch):
-    monkeypatch.setattr("media_cli.ui.panels.os.get_terminal_size", lambda fd=None: os.terminal_size((200, 40)))
+    monkeypatch.setattr("media_cli.ui.panels._content_size", lambda *args: os.terminal_size((200, 40)))
     show = {"_id": "1", "name": "Example", "status": "FINISHED", "_provider": "anikoto",
             "_poster_raw": "cached", "_poster_status": "ready"}
     header = render_search_header("Anikoto", "example", "sub", lambda: [show],
@@ -112,7 +112,7 @@ def test_multiple_loading_statuses_share_one_animation_indicator():
 
 def test_search_accepts_semantic_loading_status_without_stringifying_it(monkeypatch):
     from media_cli.ui.footer import FooterStatus, StatusKind
-    monkeypatch.setattr("media_cli.ui.panels.os.get_terminal_size", lambda fd=None: os.terminal_size((200, 40)))
+    monkeypatch.setattr("media_cli.ui.panels._content_size", lambda *args: os.terminal_size((200, 40)))
     show = {"_id": "1", "name": "Example", "_poster_raw": "cached", "_poster_status": "ready"}
     status = FooterStatus("Enriching metadata", StatusKind.LOADING, "~")
     footer = render_search_header("Anikoto", "example", "sub", lambda: [show], lambda: status).splitlines()[-1]

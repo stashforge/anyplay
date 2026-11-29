@@ -17,7 +17,7 @@ flags.show_image = True
 rendered = {{}}
 def cover(show):
     url = show.get('thumbnail')
-    raw = show.get('_poster_raw') or rendered.get(url) or 'PORTRAIT-CONTENT'
+    raw = show.get('_poster_raw') or rendered.get(url) or 'PORTRAIT'
     rendered[url] = raw
     show['_poster_raw'], show['_poster_status'] = raw, 'ready'
     return raw
@@ -48,7 +48,7 @@ finish(run_view_session(flags, ui, session, poster_manager=manager))
         output = bytes(terminal.output)
         assert b"Select group" not in output
         assert b"Song Performances" not in output
-        for content in ("Miku Itou", "Search AnimeThemes", "Artist: Miku Itou", "Member of Group", "ARTIST", "PORTRAIT-CONTENT"):
+        for content in ("Miku Itou", "AnimeThemes", "Artist: Miku Itou", "Member of Group", "ARTIST", "PORTRAIT"):
             assert content in output.decode()
         assert b"0/1" not in output
         rows = row_writes(output)

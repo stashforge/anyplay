@@ -46,7 +46,7 @@ def test_order_flip_reuses_rows_without_reloading_status(monkeypatch, watched):
         assert progress.call_count == 1
         original = hooks["read_view"]().items
         if watched:
-            assert original[0].label.runs[0].role == "muted"
+            assert original[0].label.runs[0].role == "episode.watched"
         for expected in (original[::-1], original):
             hooks["action_handlers"]["flip"]("1")
             assert hooks["read_view"]().items == expected
@@ -57,7 +57,7 @@ def test_order_flip_reuses_rows_without_reloading_status(monkeypatch, watched):
         refreshed = hooks["read_view"]()
         assert reads.call_count == 2
         assert progress.call_count == 2
-        assert refreshed.items[1].label.runs[0].role == "muted"
+        assert refreshed.items[1].label.runs[0].role == "episode.watched"
         assert ui.ui_ttype_ctx == "dub"
         return DetailsMenuResult("back")
 

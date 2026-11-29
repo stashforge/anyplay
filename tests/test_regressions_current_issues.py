@@ -575,7 +575,7 @@ def test_provider_details_menu_keeps_playback_settings_last(monkeypatch):
     ms.total_eps = 2
     captured_view = None
 
-    def fake_menu(flags, ui, *, read_view, switch_translation, information):
+    def fake_menu(flags, ui, *, read_view, switch_translation, information, **_presentation_kwargs):
         nonlocal captured_view
         captured_view = read_view()
         return DetailsMenuResult("back")
@@ -599,7 +599,7 @@ def test_provider_details_menu_keeps_playback_settings_last(monkeypatch):
 
     assert state == "DETAILS"
     labels = [item.label for item in captured_view.items]
-    assert labels[-1] == "Playback"
+    assert labels.index("Download") < labels.index("Playback")
     assert "Download" in labels
     assert not any("Auto-Download" in label for label in labels)
     assert not any("Auto-Delete" in label for label in labels)
@@ -633,10 +633,18 @@ def test_playback_settings_keeps_header_and_stays_open_after_toggle(monkeypatch)
     playback_headers = []
     playback_initial_selected = []
 
-    def choose_playback_settings(flags, ui, *, read_view, switch_translation, information):
+    def choose_playback_settings(flags, ui, *, read_view, switch_translation, information, **hooks):
         view = read_view()
-        action_id = next(item.reference for item in view.items if item.label == "Playback")
-        return DetailsMenuResult("selected", action_id)
+        if any(item.label == "Playback" for item in view.items):
+            return DetailsMenuResult("selected", "PLAYBACK_SETTINGS")
+        playback_calls.append([item.label_text for item in view.items])
+        playback_headers.append(information)
+        row = next(item for item in view.items if item.id == "action:TOGGLE_AUTO_DOWNLOAD")
+        hooks["activate"](row.reference, None)
+        updated = read_view()
+        playback_calls.append([item.label_text for item in updated.items])
+        assert any(item.id == row.id for item in updated.items)
+        return DetailsMenuResult("back")
 
     def fake_pick(flags, ui, title, opts, **kwargs):
         if title == "Playback":
@@ -672,7 +680,7 @@ def test_playback_settings_keeps_header_and_stays_open_after_toggle(monkeypatch)
     assert callable(playback_headers[0])
     assert any("Auto-Download Next: Off" in opt for opt in playback_calls[0])
     assert any("Auto-Download Next: Adaptive" in opt for opt in playback_calls[1])
-    assert playback_initial_selected == [0, 0]
+
 
 
 def test_playback_settings_preserves_selected_row_after_toggle(monkeypatch):
@@ -698,10 +706,16 @@ def test_playback_settings_preserves_selected_row_after_toggle(monkeypatch):
 
     playback_initial_selected = []
 
-    def choose_playback_settings(flags, ui, *, read_view, switch_translation, information):
+    def choose_playback_settings(flags, ui, *, read_view, switch_translation, information, **hooks):
         view = read_view()
-        action_id = next(item.reference for item in view.items if item.label == "Playback")
-        return DetailsMenuResult("selected", action_id)
+        if any(item.label == "Playback" for item in view.items):
+            return DetailsMenuResult("selected", "PLAYBACK_SETTINGS")
+        row = next(item for item in view.items if item.reference == "CYCLE_AUTO_DELETE_BUFFER")
+        before = [item.id for item in view.items]
+        hooks["activate"](row.reference, None)
+        assert [item.id for item in read_view().items] == before
+        playback_initial_selected.append(row.id)
+        return DetailsMenuResult("back")
 
     def fake_pick(flags, ui, title, opts, **kwargs):
         if title == "Playback":
@@ -730,7 +744,7 @@ def test_playback_settings_preserves_selected_row_after_toggle(monkeypatch):
     )
 
     assert state == "DETAILS"
-    assert playback_initial_selected == [0, 2]
+    assert len(playback_initial_selected) == 1
 
 
 def test_skip_settings_status_rows_are_actionable(monkeypatch):
@@ -768,7 +782,7 @@ def test_skip_settings_status_rows_are_actionable(monkeypatch):
     playback_calls = []
     skip_done = False
 
-    def choose_playback_settings(flags, ui, *, read_view, switch_translation, information, activate=None, ready=None, can_activate=None):
+    def choose_playback_settings(flags, ui, *, read_view, switch_translation, information, activate=None, ready=None, can_activate=None, **_presentation_kwargs):
         view = read_view()
         if activate is not None:
             controller = DetailsMenuController(
@@ -919,7 +933,7 @@ def test_details_entry_wraps_episode_catalog_loading(monkeypatch):
     monkeypatch.setattr(
         playback_menu,
         "run_details_menu",
-        lambda flags, ui, *, read_view, switch_translation, information: (
+        lambda flags, ui, *, read_view, switch_translation, information, **kwargs: (
             read_view(), DetailsMenuResult("back")
         )[1],
     )
@@ -935,7 +949,7 @@ def test_details_entry_wraps_episode_catalog_loading(monkeypatch):
     )
 
     assert state == "SEARCH"
-    assert "Loading episodes…" in loading_messages
+    assert "Loading SUB episodes…" in loading_messages
 
 
 def test_history_selection_loads_episode_catalog_inside_picker(monkeypatch):

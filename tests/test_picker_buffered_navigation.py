@@ -16,7 +16,7 @@ finish(run_view_session(flags, ui, session, poster_manager=manager))
     with Terminal(tmp_path, script) as terminal:
         terminal.send_after(b'POSITION 000', b'\x1b[B' * 300)
         start = terminal.cursor
-        terminal.send_after(b'POSITION 700', b'\r')
+        terminal.send_after(b'POSITION 300', b'\r')
         positions = re.findall(rb'POSITION (\d{3})', terminal.output[start:])
         assert len(set(positions)) > 1, 'All 300 keys drained before any intermediate paint'
-        assert terminal.result() == '700'
+        assert terminal.result() == '300'

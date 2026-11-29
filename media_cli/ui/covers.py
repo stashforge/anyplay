@@ -3,6 +3,7 @@
 import os
 import re
 import subprocess
+from .image_process import run as run_image_process
 import shutil
 import tempfile
 import threading
@@ -81,7 +82,7 @@ def _render_compact(path, *, timeout, shape=None):
     width, height = INFO_COVER_SIZES[shape]
     command = chafa_cover_command(path, width=width, height=height)
     if shape == "portrait":
-        return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        return run_image_process(command, capture_output=True, text=True, timeout=timeout)
     # Crop cached image bytes in the worker; no extra cover download is needed.
     with tempfile.TemporaryDirectory(prefix="anyplay-cover-") as directory:
         cropped = os.path.join(directory, "crop.png")
@@ -97,14 +98,14 @@ def _render_compact(path, *, timeout, shape=None):
         else:
             crop_command = None
         if crop_command:
-            crop = subprocess.run(crop_command, capture_output=True, timeout=timeout)
+            crop = run_image_process(crop_command, capture_output=True, timeout=timeout)
             if crop.returncode == 0:
                 command[-1] = cropped
             else:
                 command.remove("--stretch")
         else:
             command.remove("--stretch")
-        return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        return run_image_process(command, capture_output=True, text=True, timeout=timeout)
 
 
 _rendered_covers = OrderedDict()
@@ -126,7 +127,7 @@ def render_cover_variants(path, *, timeout=5):
                 return result
     except OSError:
         pass
-    result = subprocess.run(chafa_cover_command(path), capture_output=True, text=True, timeout=timeout)
+    result = run_image_process(chafa_cover_command(path), capture_output=True, text=True, timeout=timeout)
     if result.returncode == 0 and result.stdout.strip():
         raw = result.stdout.rstrip("\n")
         try:

@@ -1103,8 +1103,9 @@ class AnikotoProvider:
                         except Exception:
                             pass
 
-                        from concurrent.futures import ThreadPoolExecutor, as_completed
-                        with ThreadPoolExecutor(max_workers=min(6, len(server_items))) as pool:
+                        from concurrent.futures import as_completed
+                        from ..core.workers import DaemonExecutor
+                        with DaemonExecutor(max_workers=min(6, len(server_items)), max_pending=len(server_items)) as pool:
                             futures = {
                                 pool.submit(self._extract_single_server, s_name, link_id, watch_url, cat_label): (f"[{cat_label}] {s_name}" if cat_label else s_name)
                                 for s_name, link_id, cat_label in server_items

@@ -177,44 +177,28 @@ def make_provider_oneshot_search(
                     enrich_provider_results_fast,
                 )
 
-                shows, unmatched = enrich_provider_results_fast(shows, al_shows)
+                shows, unmatched = enrich_provider_results_fast(shows, al_shows, include_relations=True)
                 prepared = [s for s in shows if s.get("status") != "NOT_YET_RELEASED"]
                 import media_cli.app_core as app_core
 
+                if unmatched and not is_plain and not search_cancel.is_set():
+                    enriching = True
+                    try:
+                        enrich_provider_results_background(unmatched, token, include_relations=True)
+                    except Exception as exc:
+                        debug_warn("Search relationship enrichment failed", exc)
+                    finally:
+                        enriching = False
+                if search_cancel.is_set():
+                    return
+                from ..domain.franchise import group_franchise_results
+                prepared = list(group_franchise_results(prepared))
                 app_core.batch_prepare_shows_display_state(prepared, ttype)
                 with publication_lock:
                     if search_cancel.is_set():
                         return
                     results.extend(prepared)
                     _provider_search_cache[cache_key] = list(results)
-
-                if unmatched and not is_plain and not search_cancel.is_set():
-                    enriching = True
-                    from ..ui import picker as _picker_mod
-
-                    def _bg_worker():
-                        nonlocal enriching
-                        try:
-                            if search_cancel.is_set():
-                                return
-
-                            def _on_bg_updated():
-                                if not search_cancel.is_set():
-                                    _picker_mod._needs_redraw = True
-
-                            enrich_provider_results_background(
-                                unmatched, token, _on_bg_updated
-                            )
-                        finally:
-                            enriching = False
-                            if not search_cancel.is_set():
-                                _picker_mod._needs_redraw = True
-
-                    with publication_lock:
-                        if not search_cancel.is_set():
-                            threading.Thread(target=_bg_worker, daemon=True).start()
-                        else:
-                            enriching = False
 
         except Exception as e:
             if not error:
@@ -234,8 +218,8 @@ def make_provider_oneshot_search(
         return results
 
     def get_loading():
-        searching = search_status.read(loading, message=search_message) if search_message != "Searching…" else search_status.read(loading)
-        enrichment = enrichment_status.read(enriching and not loading)
+        searching = search_status.read(loading and not enriching, message=search_message) if search_message != "Searching…" else search_status.read(loading and not enriching)
+        enrichment = enrichment_status.read(enriching)
         return searching or enrichment or ""
 
     def get_error():
@@ -284,7 +268,8 @@ def make_anilist_oneshot_search(token: str, initial_query: str):
                 import media_cli.app_core as app_core
 
                 app_core.batch_prepare_shows_display_state(res, "sub")
-                results.extend(res)
+                from ..domain.franchise import group_franchise_results
+                results.extend(group_franchise_results(res))
         except SearchFailure as exc:
             error = str(exc)
         finally:

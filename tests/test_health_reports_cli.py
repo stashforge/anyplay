@@ -110,7 +110,8 @@ def test_health_help_is_available_without_claiming_live_checks(capsys):
         parse_cli_args(['health', '--help'])
     assert exc.value.code == 0
     output = capsys.readouterr().out
-    assert 'reports' in output and 'not available yet' in output
+    assert 'reports' in output and 'anyplay health all' in output
+    assert 'not available yet' not in output
 
 
 @pytest.mark.parametrize('shell', ['bash', 'zsh', 'fish'])

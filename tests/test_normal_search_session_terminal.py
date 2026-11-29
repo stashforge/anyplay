@@ -44,7 +44,7 @@ def test_live_result_data_reaches_shared_session_and_auto_single(tmp_path):
         terminal.until(b"SEARCH-WAIT")
         gate.touch()
         assert terminal.result()["selected"] == "one"
-        assert b"\033[38;5;250mFINISHED" in terminal.output
+        assert b"SEARCH-WAIT" in terminal.output
 
 
 @pytest.mark.parametrize("key,word", [(b"\r", b"pick"), (b"\x1b[A", b"browse")])
@@ -67,7 +67,7 @@ def test_empty_search_keeps_loading_feedback_and_does_not_replay_keys(tmp_path, 
 
 def test_filtering_two_results_to_one_does_not_auto_enter(tmp_path):
     with Terminal(tmp_path, session_script()) as terminal:
-        terminal.send_after(b"FINISHED", b"Alpha")
+        terminal.send_after(b"FINISHED", b"/Alpha")
         terminal.until(b"Alpha")
         os.write(terminal.master, b"\r")
         assert terminal.result()["selected"] == "one"
@@ -75,10 +75,10 @@ def test_filtering_two_results_to_one_does_not_auto_enter(tmp_path):
 
 def test_help_and_information_remain_available_without_changing_footer(tmp_path):
     with Terminal(tmp_path, session_script()) as terminal:
-        terminal.send_after(b"Esc=search", b"?")
+        terminal.send_after(b"esc search", b"?")
         terminal.until(b"Title information")
-        terminal.send_after(b"Press Esc or ? to close", b"\x1b")
-        terminal.send_after(b"Esc=search", b"\x0f")
+        terminal.send_after(b"Any key closes this", b"\x1b")
+        terminal.send_after(b"esc search", b"\x0f")
         terminal.send_after(b"INFO-SEEN", b"\x1b")
         result = terminal.result()
         assert result["kind"] == "back"
@@ -87,11 +87,12 @@ def test_help_and_information_remain_available_without_changing_footer(tmp_path)
 
 def test_cancelled_selection_retains_filter_until_user_goes_back(tmp_path):
     with Terminal(tmp_path, session_script(reject=True)) as terminal:
-        terminal.send_after(b"FINISHED", b"Alpha\r")
+        terminal.send_after(b"FINISHED", b"/Alpha\r")
         terminal.send_after(b"CANCELLED-RETAINED", b"\x1b")
+        terminal.send_after(b"2 results", b"\x1b")
         result = terminal.result()
         assert result["kind"] == "back"
-        assert result["query"] == "Alpha"
+        assert result["query"] == ""
 
 
 def test_plain_renderer_selects_same_domain_identity_without_tui_styling(tmp_path):
@@ -100,7 +101,7 @@ def test_plain_renderer_selects_same_domain_identity_without_tui_styling(tmp_pat
         terminal.send_after(b"Enter choice:", b"1\n")
         result = terminal.result()
         assert result["selected"] == "one"
-        assert b"\033[38;5;250mFINISHED" not in terminal.output
+        assert b"\033[38;5;114mFINISHED" not in terminal.output
 
 
 def test_live_reordering_preserves_selected_identity_through_actual_picker(tmp_path):
@@ -116,7 +117,7 @@ def test_live_reordering_preserves_selected_identity_through_actual_picker(tmp_p
         )
     )
     with Terminal(tmp_path, script) as terminal:
-        terminal.send_after(b"Esc=search", b"\x1b[A")
+        terminal.send_after(b"esc search", b"\x1b[A")
         terminal.until(b"Beta")
         gate.touch()
         terminal.send_after(b"REORDERED", b"\r")

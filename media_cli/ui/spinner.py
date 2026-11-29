@@ -47,4 +47,6 @@ def loading_line(message, width=80, style=None):
     message = sanitize_terminal_text(message)
     if len(message) > width - 4:
         message = message[:max(1, width - 7)] + "..."
-    return f"\033[36m{spinner_frame(style)} {message}\033[0m"
+    from ..state.theme import MINT_SCREEN_THEME
+    prefix = MINT_SCREEN_THEME.prefix(MINT_SCREEN_THEME.resolve_style("loading"))
+    return f"{prefix}{spinner_frame(style)} {message}\033[0m"

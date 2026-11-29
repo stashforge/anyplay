@@ -95,7 +95,7 @@ def session_screen_picker(flags, ui, prompt, options, *, session, view_presentat
         view.context, badge=view.screen_badge,
     )
     screen = dict(
-        layout=getattr(ui, "tui_layout", "bottom"), screen_title=title, badge=badge,
+        layout="top", screen_title=title, badge=badge, theme=view_presentation.theme,
         summary_noun="results", context=context, tabs=tabs,
         info_fn=information, shortcuts_fn=shortcuts,
         reserve_cover=bool(flags.show_image and (view.image is not None or any(item.image is not None for item in view.items))),

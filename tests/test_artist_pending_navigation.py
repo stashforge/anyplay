@@ -81,24 +81,29 @@ def test_song_to_video_preserves_source_and_cancel_ignores_result(monkeypatch):
     jobs = []
     monkeypatch.setattr(controller, "_submit", lambda fn, *args, **kwargs: jobs.append((fn, args)))
     monkeypatch.setattr(controller, "_enriched", lambda row: row)
+    from media_cli.ui.view_session import CompleteNavigation
+    monkeypatch.setattr(controller, "_load_videos",
+                        lambda view_id, generation, item, request: controller.session.post(
+                            CompleteNavigation(view_id, generation, request, controller.songs_view(SECTION))))
     monkeypatch.setattr(service, "theme_video_rows", lambda raw: ({
         "label": "1080p", "raw": {"entry": {"id": 1}}, "stream": {"link": "https://example.test/video"},
     },))
     try:
         controller.install_sections((SECTION,))
         session = controller.session
-        session.dispatch(UiEvent("select", session.current.id, session.generation, "section:direct"))
+        from media_cli.ui.view_session import ReplaceView
+        session.apply(ReplaceView(session.current.id, session.generation, controller.songs_view(SECTION)))
         source = session.current
         session.dispatch(UiEvent("select", source.id, session.generation, "theme:11"))
         assert session.current is source
-        assert session.item().label == "OP Song"
+        assert session.item().label == "Song OP"
         assert session.navigation.message == "Fetching song videos"
         session.dispatch(UiEvent("back", source.id, session.generation))
         function, arguments = jobs.pop()
         function(*arguments)
         session.drain_updates()
         assert session.current is source
-        assert session.depth == 2
+        assert session.depth == 1
     finally:
         controller.close()
 
@@ -173,7 +178,7 @@ def test_search_handoff_retains_filter_scroll_and_new_selection(monkeypatch):
     position = PickerState(query="Itou", scroll=1)
     monkeypatch.setattr(ArtistController, "_submit", lambda *args, **kwargs: None)
 
-    def choose_another(flags, ui, session):
+    def choose_another(flags, ui, session, **kwargs):
         session.cancel_navigation()
         session.position.query = "Itou"
         session.position.scroll = 2

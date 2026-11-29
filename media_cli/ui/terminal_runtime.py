@@ -117,6 +117,9 @@ class TerminalRuntime:
             # Keep this snapshot for the entire scope, including suspensions.
             self._original_attrs = termios.tcgetattr(self._fd)
             tty.setraw(self._fd, termios.TCSANOW)
+            from .terminal_background import request_background
+
+            request_background(self._fd)
             from .stderr_capture import begin_stderr_capture
 
             begin_stderr_capture()
@@ -132,6 +135,9 @@ class TerminalRuntime:
         return True
 
     def _release(self) -> None:
+        from .terminal_background import reset
+
+        reset()
         from .stderr_capture import end_stderr_capture
 
         fd, attrs = self._fd, self._original_attrs

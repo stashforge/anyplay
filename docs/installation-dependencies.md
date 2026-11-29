@@ -17,7 +17,7 @@ libraries remain installed so users do not need to assemble normal playback supp
 
 | Group | Adds | Intended use |
 | --- | --- | --- |
-| native-crypto | cryptography | Uni extraction and alternative crypto backends |
+| native-crypto | cryptography | Gotaku, Uni extraction and alternative crypto backends |
 | legacy-browser | playwright | Older browser fallback paths that still call Playwright |
 | dev | Test, lint, type and build tools | Development and distribution checks |
 
@@ -35,7 +35,7 @@ are no longer included. Existing browser compatibility extras remain available.
 
 Python extras do not install these tools or apps:
 
-- Desktop playback uses mpv; the local-file launcher also supports VLC.
+- Desktop playback prefers mpv and falls back to VLC when mpv is unavailable; both support online and local playback.
 - Downloads choose an installed ffmpeg/yt-dlp engine. The worker can also use
   aria2c for direct files. External track combination requires the capable ffmpeg
   route; optional aria2c acceleration is not a general requirement.

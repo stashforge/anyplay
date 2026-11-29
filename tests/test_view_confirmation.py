@@ -85,14 +85,7 @@ def test_invalid_confirmation_fails_before_input(item_id, question):
 def test_confirmation_inherits_filter_and_keeps_source_position(tmp_path, key):
     source = """
 import media_cli.ui.confirmation as confirmation
-original = confirmation.confirm_picker_action
 captured = {}
-def inspect(*args, **kwargs):
-    state = kwargs['state']
-    captured.update(query=state.query, cursor=state.query_cursor, scroll=state.scroll,
-                    selected=state.selected_index)
-    return original(*args, **kwargs)
-confirmation.confirm_picker_action = inspect
 view = ViewSpec('example', 'Choose', (
     ViewItem('one', 'First', details=Inherit),
     ViewItem('two', 'Second', details=Inherit),
@@ -100,6 +93,8 @@ view = ViewSpec('example', 'Choose', (
    actions=(ViewAction('delete', 'Delete', ('CTRL_D', 'DELETE')),))
 def handle(event):
     if event.kind == 'action' and event.value == 'delete':
+        captured.update(query=session.position.query, cursor=session.frame(session.current.id, session.generation).picker_state.query_cursor,
+                        scroll=session.position.scroll, selected=1 if event.item_id == 'two' else 0)
         before = (session.position.query, session.position.selected_id, session.position.scroll)
         captured['confirmed'] = confirmation.confirm_view_action(
             flags, ui, view, item_id=event.item_id, question='Delete second?')
@@ -112,7 +107,7 @@ selected = run_view_session(flags, ui, session, poster_manager=manager)
 finish(dict(captured, final_query=session.position.query, final_selected=selected))
 """
     with Terminal(tmp_path, source) as terminal:
-        terminal.send_after(b"TITLE", b"sec" + key)
+        terminal.send_after(b"TITLE", b"/sec" + key)
         terminal.send_after(b"Delete second? y/N", b"n\r")
         assert terminal.result() == {
             "query": "sec", "cursor": 3, "scroll": 0, "selected": 1,

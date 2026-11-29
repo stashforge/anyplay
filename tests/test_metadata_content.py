@@ -83,7 +83,7 @@ def test_offline_and_hidden_anilist_status_have_explicit_roles(monkeypatch):
 def test_legacy_formatter_retains_its_exact_escape_output():
     show = {"status": "FINISHED", "type": "TV", "episodeCount": 12, "_local_progress": 4}
     assert metadata.format_info_metadata_line(show) == (
-        "\033[38;5;250mFINISHED\033[38;5;248m • TV • SUB • \033[38;5;244mWatched\033[38;5;248m 4/12 • \u2605 -"
+        "\033[38;5;250mFINISHED\033[38;5;248m • TV • SUB • \033[38;5;244mWatched\033[38;5;248m 4/12 • \u22c6 -"
     )
 
 

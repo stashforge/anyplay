@@ -42,7 +42,7 @@ finish(dict(state=state, ttype=ui.ui_ttype_ctx, query=ui.active_picker_query, ep
 def assert_filter_then_back(terminal, query, summary):
     # Check the retained editor before Esc intentionally clears it.
     os.write(terminal.master, b"\x1b[F")
-    terminal.send_after((query + "▏").encode(), b"\x1b")
+    terminal.send_after(query.encode() + b"\x1b[7m ", b"\x1b")
     terminal.send_after(summary, b"\x1b")
 
 
@@ -128,7 +128,7 @@ def test_playback_adjustments_keep_filter_and_cursor_at_edges(tmp_path):
         terminal.send_after(b"Auto-Delete Buffer: 1 ep", b"/Buffer\x1b[H\x1b[D")
         terminal.send_after(b"Auto-Delete Buffer: 0", b"\x1b[C\x1b[F\x1b[C")
         terminal.until(b"Auto-Delete Buffer: 1")
-        assert_filter_then_back(terminal, "Buffer", b"5 results")
+        assert_filter_then_back(terminal, "Buffer", b"6 results")
         result = terminal.result()
         assert result["state"] == "DETAILS"
         assert result["buffer"] == 1
@@ -141,7 +141,7 @@ def test_playback_returns_from_skip_settings_to_same_filtered_row(tmp_path):
         terminal.send_after(b"Auto-Delete Buffer", b"/Skip Settings\r")
         terminal.send_after(b"AniSkip:", b"\x1b")
         terminal.until(b"Playback")
-        assert_filter_then_back(terminal, "Skip Settings", b"5 results")
+        assert_filter_then_back(terminal, "Skip Settings", b"6 results")
         result = terminal.result()
         assert result["state"] == "DETAILS"
         assert result["query"] == ""
@@ -163,7 +163,7 @@ def test_skip_toggle_arrows_preserve_filter_and_reopened_position(tmp_path):
         terminal.send_after(b"Playback", b"\r")
         terminal.send_after(b"global/configured AniSkip lookup", b"\x1b")
         terminal.until(b"Playback")
-        assert_filter_then_back(terminal, "Skip Settings", b"5 results")
+        assert_filter_then_back(terminal, "Skip Settings", b"6 results")
         result = terminal.result()
         assert result["state"] == "DETAILS"
         assert result["aniskip"] is True
@@ -198,7 +198,6 @@ def test_downloaded_details_shared_chrome_selects_existing_action(tmp_path):
     with Terminal(tmp_path, script) as terminal:
         terminal.send_after(b"Downloads \xc2\xb7 Details", b"/Play\r")
         assert terminal.result()["state"] == "PLAY"
-        assert b"Filter actions" in terminal.output
 
 
 def test_downloaded_details_filter_escape_then_back(tmp_path):
@@ -218,7 +217,7 @@ def test_downloaded_playback_setting_arrow_retains_existing_callback(tmp_path):
     with Terminal(tmp_path, script) as terminal:
         terminal.send_after(b"Downloads \xc2\xb7 Details", b"/Playback\r")
         terminal.send_after(b"Downloads \xc2\xb7 Playback", b"/Auto-Delete Watched")
-        terminal.until(b"1/5 settings")
+        terminal.until(b"1/6 settings")
         os.write(terminal.master, b"\x1b[C")
         terminal.until(b"Auto-Delete Watched: ON")
         os.write(terminal.master, b"\x03")

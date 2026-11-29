@@ -79,7 +79,7 @@ finish(picker_module.tui_pick(flags, ui, 'BOUNDED-SPACING', ['Option'],
     row_indentation=RowIndentation(option=10**12, disabled=0, heading=0),
     header='DETAIL READY', return_on_quit=True))
 """
-    with Terminal(tmp_path, script, columns=20) as terminal:
-        terminal.send_after(b"\x1b[35;20H", b"\r")
+    with Terminal(tmp_path, script, columns=32) as terminal:
+        terminal.send_after(b"\x1b[35;32H", b"\r")
         assert terminal.result() == 0
         assert len(terminal.output) < 10000

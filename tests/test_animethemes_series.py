@@ -219,11 +219,12 @@ result = open_series(flags, ui, None, {}, None, raw, source_view=view, source_po
 finish(dict(kind=result.kind, query=position.query, selected=position.selected_index))
 '''
     with Terminal(tmp_path, source) as terminal:
-        terminal.send_after(b"Select anime", b"\r")
-        terminal.send_after(b"Select action", b"\x1b[D")
-        terminal.send_after(b"Select anime", b"\x1b[D")
-        terminal.send_after(b"Search AnimeThemes", b"\x1b")
-        assert terminal.result() == {"kind": "back", "query": "coll", "selected": 0}
+        terminal.send_after(b"First", b"\r")
+        terminal.send_after(b"Play", b"\x1b")
+        terminal.send_after(b"First", b"\x1b")
+        terminal.send_after(b"Collection", b"\x1b")
+        terminal.send_after(b"Collection", b"\x1b")
+        assert terminal.result() == {"kind": "back", "query": "", "selected": 0}
 
 
 def test_studio_reuses_collection_navigation_with_studio_context(monkeypatch):

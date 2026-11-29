@@ -126,6 +126,7 @@ def run_preparation(
         _worker.status_cb = status_cb
         try:
             from ..services.browser_access.operation import browser_operation
+
             with browser_operation(cancel=abandoned, status=status_cb):
                 value = prepare()
             outcome = PreparedResult(value=value)
@@ -200,7 +201,10 @@ class LoadingInput:
     """Consume loading keys without blocking on partial terminal sequences."""
 
     def __init__(
-        self, fd: int, *, on_key: Callable[[str], None] | None = None,
+        self,
+        fd: int,
+        *,
+        on_key: Callable[[str], None] | None = None,
         cancel_keys: tuple[str, ...] = ("ESC", "LEFT"),
     ) -> None:
         self.fd = fd
@@ -241,6 +245,21 @@ class LoadingInput:
             raise TypeError("Loading input feed requires bytes")
         action = None
         for value in data:
+            if self._sequence.startswith(b"\x1b]"):
+                if value == 3:
+                    self._sequence.clear()
+                    action = "quit"
+                    continue
+                if len(self._sequence) >= 256:
+                    self._sequence[:] = b"\x1b]invalid;" + self._sequence[-1:]
+                if len(self._sequence) < 256:
+                    self._sequence.append(value)
+                if value == 7 or self._sequence.endswith(b"\x1b\\"):
+                    from .terminal_background import accept_report
+
+                    accept_report(bytes(self._sequence))
+                    self._sequence.clear()
+                continue
             if value == 3:
                 action = "quit"
                 self._sequence.clear()
@@ -250,7 +269,7 @@ class LoadingInput:
             elif self._sequence:
                 if len(self._sequence) < 64:
                     self._sequence.append(value)
-                if len(self._sequence) == 2 and value not in (ord("["), ord("O")):
+                if len(self._sequence) == 2 and value not in (ord("["), ord("O"), ord("]")):
                     if self._on_key is not None:
                         self._on_key(decode_key_bytes(bytes(self._sequence)))
                     self._sequence.clear()
