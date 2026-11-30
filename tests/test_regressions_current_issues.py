@@ -975,7 +975,7 @@ def test_history_selection_loads_episode_catalog_inside_picker(monkeypatch):
         return 0
 
     monkeypatch.setattr(search, "tui_pick", fake_tui_pick)
-    monkeypatch.setattr(search.app_core, "load_history", lambda: hist)
+    monkeypatch.setattr(search.app_core, "load_history", lambda **kwargs: hist)
     monkeypatch.setattr(search.app_core, "batch_prepare_shows_display_state", lambda *a, **k: None)
     monkeypatch.setattr(search.app_core, "filter_history_entries", lambda entries, mode: list(entries))
     monkeypatch.setattr(search.app_core, "format_history_entry", lambda entry: "Demo")

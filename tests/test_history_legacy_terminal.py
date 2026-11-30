@@ -15,7 +15,7 @@ from media_cli.app.terminal_controller import run_screen_controller
 from media_cli.context import CliFlags, UiState, MachineState
 entries = [dict(show=dict(_id='one', _provider=provider, name='Same title', availableEpisodes={'sub': 1}),
                 episode='1', translation_type='sub', progress=1) for provider in ('first', 'second')]
-search.app_core.load_history = lambda: deepcopy(entries)
+search.app_core.load_history = lambda **kwargs: deepcopy(entries)
 search.app_core.filter_history_entries = lambda entries, mode: list(entries)
 search.app_core.batch_prepare_shows_display_state = lambda *a: None
 search.app_core.prepare_show_display_state = lambda *a: None

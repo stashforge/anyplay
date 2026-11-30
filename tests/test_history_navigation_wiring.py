@@ -27,7 +27,7 @@ def navigation(monkeypatch):
             return super()._handle_event(event)
 
     monkeypatch.setattr(history_menu_controller, "HistoryMenuController", ObservedController)
-    monkeypatch.setattr(search.app_core, "load_history", lambda: deepcopy(state.entries))
+    monkeypatch.setattr(search.app_core, "load_history", lambda **kwargs: deepcopy(state.entries))
     monkeypatch.setattr(search.app_core, "batch_prepare_shows_display_state", lambda *a: None)
     monkeypatch.setattr(search.app_core, "prepare_show_display_state", lambda *a: None)
     monkeypatch.setattr(search.app_core, "filter_history_entries", lambda entries, mode: list(entries))
@@ -430,7 +430,7 @@ entries = [dict(show=dict(_id='one', _provider=provider, name=name, availableEpi
            for provider, name in [('first', 'First title'), ('second', 'Second title')]]
 for entry in entries:
     entry['show'].update(_enrichment_attempted=True, description='Information for ' + entry['show']['_provider'])
-search.app_core.load_history = lambda: deepcopy(entries)
+search.app_core.load_history = lambda **kwargs: deepcopy(entries)
 search.app_core.filter_history_entries = lambda entries, mode: list(entries)
 search.app_core.batch_prepare_shows_display_state = lambda *a: None
 search.app_core.prepare_show_display_state = lambda *a: None

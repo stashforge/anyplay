@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.1 — 2026-11-30
+
+### Fixed
+
+- Reload saved History when reopening the screen so newly watched titles appear without restarting Anyplay.
+- Preserve private-session history during reloads and add History-entry diagnostics.
+
 ## 0.12.0 — 2026-11-29
 
 ### Added

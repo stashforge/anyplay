@@ -45,7 +45,7 @@ def test_background_refresh_does_not_touch_rows_until_owner_drain(monkeypatch, f
 
     monkeypatch.setattr(search, "HistoryRefreshInbox", ObservedInbox, raising=False)
     monkeypatch.setattr(search, "history_refresh_status", {})
-    monkeypatch.setattr(search.app_core, "load_history", lambda: deepcopy(stored))
+    monkeypatch.setattr(search.app_core, "load_history", lambda **kwargs: deepcopy(stored))
     monkeypatch.setattr(search.app_core, "batch_prepare_shows_display_state", lambda *a: rebuilds.append(get_ident()))
     monkeypatch.setattr(search.app_core, "filter_history_entries", lambda entries, mode: list(entries))
     monkeypatch.setattr(search.app_core, "format_history_entry", lambda entry: entry["show"]["name"])

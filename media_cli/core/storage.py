@@ -594,8 +594,13 @@ def sanitize_history_list(history):
 
 
 @_history_transaction
-def load_history():
-    """Return a detached snapshot; mutations must use the history write APIs."""
+def load_history(*, refresh=False):
+    """Return a detached snapshot; refresh disk state at navigation boundaries."""
+    global _history_cache
+    # Private-session progress lives only in memory and must not be replaced by
+    # the normal on-disk history when returning to the History screen.
+    if refresh and not is_incognito():
+        _history_cache = None
     return deepcopy(_load_history())
 
 

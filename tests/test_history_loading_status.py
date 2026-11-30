@@ -32,7 +32,7 @@ def test_history_updating_uses_shared_status_and_cleans_up_on_exit(monkeypatch, 
 
     monkeypatch.setattr(search, "BackgroundLoadingStatus", ObservedStatus)
     monkeypatch.setattr(search, "history_refresh_status", busy)
-    monkeypatch.setattr(search.app_core, "load_history", lambda: history)
+    monkeypatch.setattr(search.app_core, "load_history", lambda **kwargs: history)
     monkeypatch.setattr(search.app_core, "batch_prepare_shows_display_state", lambda *args: None)
     monkeypatch.setattr(search.app_core, "_poster_manager", SimpleNamespace())
     monkeypatch.setattr(search.app_core, "filter_history_entries", lambda entries, mode: list(entries))

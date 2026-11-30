@@ -141,7 +141,7 @@ def handle_history_state(
     args: Any,
     ttype: str,
     resolve_tracking_fn,) -> str:
-    hist = app_core.load_history()
+    hist = app_core.load_history(refresh=True)
     if not hist:
         app_core.warn("Watch history is empty.")
         return "QUIT"
@@ -172,6 +172,9 @@ def handle_history_state(
         history_mode = "Active"
 
     filtered_hist = app_core.filter_history_entries(hist, history_mode)
+    logging.getLogger(__name__).debug(
+        "History opened: total=%d visible=%d mode=%s", len(hist), len(filtered_hist), history_mode,
+    )
     history_base_view = None
 
     def _rebuild_history_view():
