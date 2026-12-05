@@ -1,0 +1,373 @@
+.TH ANYPLAY 1 "2026-12-05" "Anyplay" "User Commands"
+.SH NAME
+anyplay \- find, watch, and download media from the terminal
+.SH SYNOPSIS
+.B anyplay
+.RI [ global-options ]
+.br
+.B anyplay search
+.RI [ provider: ] query " [options]"
+.br
+.B anyplay
+.I command
+.RI [ arguments ] " [options]"
+.SH DESCRIPTION
+Anyplay searches anime, donghua, movies, and anime opening and ending themes.
+It provides an interactive terminal interface, local watch history, resume
+playback, downloads, and optional AniList tracking.
+.PP
+Run without a command to open Search. Use
+.B \-\-plain
+for numbered, line-oriented menus instead of the full-screen interface.
+Desktop playback prefers mpv and falls back to VLC when mpv is unavailable.
+On Termux, video playback uses a supported Android player; terminal audio-only
+playback requires mpv in Termux.
+.SH COMMANDS
+.TP
+.B search [provider:]query [options]
+Search the configured provider. Prefix the first query argument with a provider
+ID, or use
+.BR \-P .
+Quote multiword titles. For example,
+.BR "anyplay search animexin:\[dq]renegade immortal\[dq]" .
+Use
+.B search animethemes:query
+for anime, song, and artist browsing on AnimeThemes.
+.TP
+.B history [options]
+Browse local watch history and resume a title. Tabs distinguish Active,
+Up to date, Completed, and All. Returning to History reloads saved progress.
+.TP
+.B continue [options]
+Continue the most recently watched title.
+.TP
+.B downloads [options]
+Browse and play downloaded episodes. Use
+.B \-\-download-dir
+or
+.B \-\-dir
+for a different directory.
+.TP
+.B anilist [list]
+Browse linked AniList lists. Omit the list to open the AniList menu.
+Lists include
+.BR watching ,
+.BR planning ,
+.BR completed ,
+.BR paused ,
+.BR dropped ,
+.BR rewatching ,
+and
+.BR airing .
+.B anyplay anilist search query
+searches the AniList catalogue.
+.TP
+.B order title|mal:id|anilist:id
+Print related titles in release order using Chiaki watch-order data.
+Use a prefixed database ID to identify a title unambiguously; numeric IDs from
+different databases are not interchangeable. When a title search has several
+matches, select an explicit ID from the output and retry.
+.TP
+.B providers
+List available providers and their identifiers.
+.TP
+.B auth status|login|logout|token
+Manage AniList authentication. The token action masks the saved token;
+.B auth token \-\-raw
+prints it in full.
+.TP
+.B companion pair|status
+Pair the Anyplay WebView companion or inspect pairing status on Android.
+.TP
+.B config
+Show saved configuration with credentials hidden.
+.B config get key
+reads a setting;
+.B config set key value
+validates and saves it.
+.B config \-e
+opens the configuration editor. An optional editor argument overrides the
+configured editor.
+.B config \-e \-\-expanded
+includes supported settings and commented defaults.
+.TP
+.B theme list|preview [name]
+List themes or preview a preset. Save a theme with
+.BR "anyplay config set theme name" .
+Presets are mint, lavender, ember, midnight, and hearth.
+.TP
+.B completion bash|fish|zsh
+Print a shell completion script.
+.B completion install shell
+installs completion for the chosen shell. Start a new shell or load the
+installed script to activate it.
+.TP
+.B health provider|all [options]
+Check a provider, or enabled providers sequentially. Available depths depend
+on the provider. See HEALTH CHECKS below.
+.TP
+.B health reports
+List saved health reports.
+.B health report latest
+opens the latest report;
+.B health report id
+opens a specific report. Add
+.B \-\-delete
+to delete the selected report.
+.TP
+.B service install|start|restart|stop|status
+Manage Linux systemd user scheduling for History and AniList release checks.
+Install the units, then start scheduling with
+.BR "anyplay service start" .
+.TP
+.B service check
+Perform one release check now, retry pending notifications, and report delivery
+results. Desktop notifications require a working desktop notification service.
+.B service run
+is the scheduler entry point.
+.TP
+.B logs [\-\-tail lines]
+Print recent application log lines; choose the number with
+.BR \-\-tail .
+.SH GLOBAL OPTIONS
+.TP
+.B \-h, \-\-help
+Show help. Use
+.B anyplay command \-\-help
+for command-specific options and supported values.
+.TP
+.B \-v, \-\-version
+Show the installed version and exit.
+.TP
+.B \-\-plain, \-\-no-tui
+Use plain text menus.
+.TP
+.B \-\-debug
+Enable debug diagnostics and full tracebacks on crashes.
+.TP
+.B \-\-incognito
+Do not save watch/search activity or update AniList.
+.TP
+.BI "\-p, \-\-player " player
+Choose a player for this session. Desktop values are mpv and vlc.
+Android also supports rex, mpvrx, and next; mpvrex is an alias for rex.
+An explicit desktop choice must be installed.
+.TP
+.BI "\-\-mpv-window " ready|immediate
+Control when the desktop mpv window opens. The default, ready, waits until
+playback is ready; immediate opens the window while loading.
+.SH SEARCH AND RESUME OPTIONS
+These options are available to search, history, and continue unless noted.
+.TP
+.BI "\-e, \-\-episode " episodes
+Select an episode number or range. Search only.
+.TP
+.BI "\-q, \-\-quality " quality
+Prefer best, 1080p, 720p, or 480p.
+.TP
+.B \-\-dub, \-\-sub
+Prefer dubbed or subtitled episodes.
+.TP
+.B \-b, \-\-binge
+Continue through episodes.
+.TP
+.B \-s, \-\-sources
+Choose a mirror before playback.
+.TP
+.B \-\-print-url
+Print the selected stream URL instead of launching playback.
+.TP
+.B \-t, \-\-sync; \-\-no-sync
+Enable or disable AniList progress synchronization.
+.TP
+.B \-\-aniskip, \-\-no-aniskip
+Enable or disable AniSkip opening and ending data.
+.TP
+.B \-\-auto-skip, \-\-no-auto-skip
+Skip openings/endings automatically or prompt before skipping them.
+.TP
+.B \-\-cover, \-\-no-cover
+Show or hide cover images. Also supported by downloads and anilist.
+.TP
+.BI "\-P, \-\-provider " provider
+Choose the streaming provider. Search and anilist only.
+.TP
+.B \-\-json
+Print results as JSON. Search and anilist only.
+.TP
+.B \-\-history, \-\-clear-history
+Print or clear search-query history and exit. Search only; these flags do not
+refer to the watch-history screen.
+.SH DOWNLOAD OPTIONS
+These options apply to
+.BR search .
+.TP
+.B \-d, \-\-download
+Download the selected episode or range instead of playing it.
+.TP
+.BI "\-\-download-dir, \-\-dir " directory
+Use a different download directory for this session.
+.TP
+.BI "\-\-downloader " auto|yt-dlp|ffmpeg
+Choose a download backend. The default is auto.
+.TP
+.BI "\-\-sub-langs " languages
+Choose comma-separated subtitle languages, such as eng,jpn, or multi.
+.TP
+.BI "\-\-audio-langs " languages
+Choose comma-separated audio languages, such as jpn,eng, or multi.
+.TP
+.B \-\-no-subs
+Do not download subtitle tracks.
+.TP
+.B \-\-auto-download, \-\-no-auto-download
+Enable or disable downloading the next episode automatically.
+.TP
+.B \-\-auto-delete, \-\-no-auto-delete
+Enable or disable automatic deletion of watched downloaded episodes.
+.SH HEALTH CHECKS
+.TP
+.B \-\-verify catalogue
+Check catalogue metadata where supported.
+.TP
+.B \-\-verify extraction
+Resolve episode sources without accessing their media.
+.TP
+.B \-\-verify http
+Check resolved media over HTTP.
+.TP
+.B \-\-verify mpv
+Silently decode a short sample without a window or sound.
+.TP
+.B \-\-translation sub|dub|both
+Check the chosen translation. The default is sub; both checks each separately.
+Unsupported translations are skipped.
+.TP
+.BI "\-\-seed " number
+Use a nonnegative seed for repeatable episode sample selection.
+.PP
+The default depth is provider-specific. AnimeThemes and torrent checks are
+catalogue/search-only; no torrent transfer is started by a health check.
+.SH INTERACTIVE KEYS
+Shortcuts depend on the screen. Press
+.B ?
+for its current key guide.
+.TP
+.B Enter; Up/Down
+Open or select an item; move between rows. In the Search input, Up/Down browse
+previous queries. When its menu is focused, they move through the menu.
+.TP
+.B Tab; Shift+Tab
+On Search, move between input and menu. In tabbed lists, switch tabs.
+.TP
+.B /
+Open the list filter. Plain text and fields can be combined, for example
+.BR "year:>=2008 genre:magic" .
+Fields and suggestions depend on the current list.
+.TP
+.B Esc
+Clear or leave the current filter, then return to the previous screen.
+.TP
+.B Alt+D
+Open the download manager.
+.TP
+.B Ctrl+C
+Request exit. Running downloads may offer exit choices.
+.PP
+A matched title's Details menu includes Watch order. In its list, Enter finds
+the selected title on the provider; i loads full title information on demand.
+.SH CONFIGURATION
+Use
+.B config set
+to validate a setting and
+.B config \-e \-\-expanded
+to discover available settings. Values omitted from the configuration use
+defaults. Playback-menu changes apply to the current session.
+.PP
+The selection_style values are arrow, arrow-accent, bar, bar-accent, solid,
+fade, and fade-#RRGGBB. Bar styles have no row background. Solid and fade use
+a bar with a uniform or fading highlight. A supplied fade color is a fallback
+endpoint when the theme and terminal supply no background; without any endpoint,
+a fade uses a solid highlight. Restart after changing theme or selection style.
+.SH ENVIRONMENT
+.TP
+.B ANYPLAY_THEME
+Override the theme for one launch without changing configuration.
+.TP
+.B VISUAL, EDITOR
+Editor choices used when no explicit or configured editor is selected.
+.SH FILES
+.TP
+.I ~/.config/anyplay/config.conf
+Configuration file.
+.TP
+.I ~/.local/state/anyplay/history.json
+Watch history and title progress.
+.TP
+.I ~/.local/state/anyplay/search_history.json
+Previously entered search queries.
+.TP
+.I ~/.local/state/anyplay/playback.json
+Playback preferences and resume state.
+.TP
+.I ~/.local/state/anyplay/downloads_db.json
+Downloaded-title records.
+.TP
+.I ~/.local/state/anyplay/logs/
+Application diagnostics, also accessible through the logs command.
+.TP
+.I ~/.cache/anyplay/covers/
+Cached cover images.
+.SH EXAMPLES
+Open Search with VLC selected:
+.PP
+.nf
+.RS
+anyplay \-p vlc
+.RE
+.fi
+.PP
+Search a provider and download three episodes:
+.PP
+.nf
+.RS
+anyplay search animexin:"renegade immortal" \-e 1\-3 \-\-download
+.RE
+.fi
+.PP
+Print a franchise's release order by database ID:
+.PP
+.nf
+.RS
+anyplay order mal:1
+.RE
+.fi
+.PP
+Check all enabled providers and read the report:
+.PP
+.nf
+.RS
+anyplay health all \-\-translation both
+anyplay health report latest
+.RE
+.fi
+.PP
+Save a theme and enable completion:
+.PP
+.nf
+.RS
+anyplay config set theme ember
+anyplay completion install fish
+.RE
+.fi
+.SH EXIT STATUS
+Zero indicates successful completion. Invalid command-line arguments return 2;
+other failures return a nonzero status.
+.SH SEE ALSO
+.BR mpv (1),
+.BR vlc (1),
+.BR ffmpeg (1),
+.BR yt-dlp (1),
+.BR systemctl (1)
+.PP
+Project: https://github.com/stashforge/anyplay

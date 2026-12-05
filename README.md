@@ -71,6 +71,20 @@ screen's shortcuts, `/` to filter, and Alt+D to open the download manager.
 Filters accept plain text or conditions such as `year:>=2008 genre:magic`.
 Available fields and suggestions follow the current screen.
 
+## Manual
+
+Run `man anyplay` after installation, or preview it from this checkout:
+
+```sh
+man -l man/anyplay.1
+```
+
+If your environment does not expose installed man pages, install the page locally:
+
+```sh
+install -Dm644 man/anyplay.1 ~/.local/share/man/man1/anyplay.1
+```
+
 ## Make It Yours
 
 ```sh

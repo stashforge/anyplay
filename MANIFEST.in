@@ -1,2 +1,3 @@
 include docs/installation-dependencies.md
 prune archive
+include man/anyplay.1

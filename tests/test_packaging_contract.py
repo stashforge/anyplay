@@ -54,6 +54,7 @@ def test_optional_features_have_clear_groups_and_compatible_aliases():
 def source_tree(tmp_path_factory):
     """Build from a snapshot so verification never shares checkout staging files."""
     source = tmp_path_factory.mktemp("package-inputs")
+    shutil.copytree(ROOT / "man", source / "man")
     shutil.copytree(ROOT / "media_cli", source / "media_cli", ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
     for name in ("pyproject.toml", "README.md", "MANIFEST.in"):
         shutil.copy2(ROOT / name, source / name)
@@ -89,6 +90,8 @@ def test_wheel_contains_exact_runtime_assets_and_entry_point(wheel):
         assert not any(name.startswith(("tests/", "scratch/", ".git/", ".venv/")) for name in archive.namelist())
         entry_points = next(name for name in archive.namelist() if name.endswith(".dist-info/entry_points.txt"))
         assert "anyplay = media_cli.cli.main:run" in archive.read(entry_points).decode()
+        manual = next(name for name in archive.namelist() if name.endswith(".data/data/share/man/man1/anyplay.1"))
+        assert archive.read(manual) == (ROOT / "man/anyplay.1").read_bytes()
 
 
 def test_wheel_metadata_installs_essentials_without_extras(wheel):
@@ -154,6 +157,8 @@ def test_source_distribution_contains_public_reference_and_rebuilds(wheel, sourc
     unpacked.mkdir()
     with tarfile.open(archive_path) as archive:
         names = archive.getnames()
+        manual = next(name for name in names if name.endswith("/man/anyplay.1"))
+        assert archive.extractfile(manual).read() == (ROOT / "man/anyplay.1").read_bytes()
         reference = next(name for name in names if name.endswith("/docs/installation-dependencies.md"))
         assert archive.extractfile(reference).read() == (ROOT / "docs/installation-dependencies.md").read_bytes()
         assert {name for name in names if "/docs/" in name} == {reference}
@@ -171,5 +176,5 @@ def test_source_distribution_contains_public_reference_and_rebuilds(wheel, sourc
     assert result.returncode == 0, result.stdout + result.stderr
     with zipfile.ZipFile(wheel) as original, zipfile.ZipFile(next(rebuilt.glob("*.whl"))) as rebuilt_archive:
         for name in original.namelist():
-            if name.endswith(("/METADATA", "/entry_points.txt", ".json", ".js", ".cjs")):
+            if name.endswith(("/METADATA", "/entry_points.txt", ".json", ".js", ".cjs", ".1")):
                 assert original.read(name) == rebuilt_archive.read(name), name
