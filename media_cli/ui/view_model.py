@@ -471,11 +471,18 @@ def selectable_items(items: Iterable[ViewItem]) -> tuple[ViewItem, ...]:
     return tuple(item for item in items if item.selectable)
 
 
+def filter_schema_for(view: ViewSpec) -> tuple[FilterField, ...]:
+    from .smart_filter import TEXT_FIELDS
+
+    return () if view.selection_policy.query_input else (view.filter_schema or TEXT_FIELDS)
+
+
 def visible_items(view: ViewSpec, query: str) -> tuple[ViewItem, ...]:
     if not query.strip():
         return tuple(view.items)
-    if view.filter_schema:
-        plan = compile_filter(query, view.filter_schema)
+    schema = filter_schema_for(view)
+    if schema:
+        plan = compile_filter(query, schema)
         matched = {
             item.id
             for item in view.items

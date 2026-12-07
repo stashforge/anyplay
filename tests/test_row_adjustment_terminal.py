@@ -50,7 +50,8 @@ finish(dict(result=result, query=state.query))
 """
     with Terminal(tmp_path, script, rows=12) as terminal:
         terminal.send_after(b"\033[12;100H", b"\x1b[D" * 3 + b"\x1b")
-        assert terminal.result() == {"result": -2, "query": "buffer"}
+        terminal.send_after(b"Footer", b"\x1b")
+        assert terminal.result() == {"result": -2, "query": ""}
 
 
 def test_nonadjustable_right_still_opens_without_filter(tmp_path):

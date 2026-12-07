@@ -143,6 +143,7 @@ def shared_typing_project(tmp_path):
         "media_cli/ui/query_cursor.py",
         "media_cli/ui/row_layout.py",
         "media_cli/ui/smart_filter.py",
+        "media_cli/ui/selection_intent.py",
         "media_cli/ui/terminal_background.py",
         "media_cli/ui/stderr_capture.py",
         "media_cli/ui/row_text.py",

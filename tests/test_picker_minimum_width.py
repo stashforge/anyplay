@@ -34,6 +34,7 @@ def test_narrow_notice_blocks_actions_and_restores_filter_selection_and_marks(tm
         assert result["state"] == {
             "query": "match", "selected_index": 12, "scroll": 11, "marked_indices": [12],
             "query_cursor": 5, "cursor_activity": {"active_since": None},
+            "selection_engaged": True, "filtering": True,
         }
 
 

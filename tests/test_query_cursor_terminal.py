@@ -26,7 +26,7 @@ finish(picker_module.tui_pick(flags, ui, 'CURSOR-ACTIVITY', ['x one', 'x two'],
         navigation = navigation_lines(bytes(terminal.output[offset:]), b"CURSOR-ACTIVITY")
         assert navigation and all(CURSOR_BACKGROUND not in text for text in navigation)
         offset = len(terminal.output)
-        os.write(terminal.master, b"x")
+        os.write(terminal.master, b"/x")
         terminal.cursor = offset
         terminal.until(b"\033[12;100H")
         typing = navigation_lines(bytes(terminal.output[offset:]), b"CURSOR-ACTIVITY")
@@ -46,7 +46,7 @@ second = picker_module.tui_pick(flags, ui, 'SETTING-AFTER', ['buffer 2'],
 finish(dict(first=first, second=second, query=state.query, cursor=state.query_cursor))
 """
     with Terminal(tmp_path, script, rows=12) as terminal:
-        terminal.send_after(b"\033[12;100H", b"buffer\x1b[D\r")
+        terminal.send_after(b"\033[12;100H", b"/buffer\x1b[D\r")
         terminal.until(b"SETTING-AFTER")
         terminal.until(b"\033[12;100H")
         rows = navigation_lines(bytes(terminal.output), b"SETTING-AFTER")

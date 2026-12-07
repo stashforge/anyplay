@@ -2031,16 +2031,39 @@ def handle_mirrors_state(
         ms.show_id, mirror_ep, ttype, target_pid, quality
     )
 
+    def mirror_details(width):
+        parts = []
+        if ui.ui_show_ctx:
+            ep_str = playback_mod._display_episode_label(ui.ui_show_ctx, mirror_ep, ttype)
+            app_core.build_info_panel(
+                ui.ui_show_ctx, ttype, width, parts, override_ep_str=ep_str,
+                local_only=getattr(ms, "_is_downloads", False),
+            )
+            from ..domain.metadata import genre_text
+            parts.extend((genre_text(ui.ui_show_ctx), provider_label(ui.ui_show_ctx)))
+        return parts
+
     # Check cached episode data first (non-blocking)
     cached_ep_data = app_core._get_cached_ep_data(cur_key)
     if not cached_ep_data:
-        cached_ep_data = app_core.with_loading(
+        loader = app_core.with_loading
+        loading_options = {}
+        if picker_override is not None:
+            from ..ui.display import with_list_loading
+            loader = with_list_loading
+            loading_options = dict(
+                title=f"{mode_label(ui, ms)} · Mirrors",
+                header_fn=lambda width: "\n".join(mirror_details(width)),
+                poster_fn=lambda: app_core._get_poster(ui.ui_show_ctx) if flags.show_image and ui.ui_show_ctx else None,
+            )
+        cached_ep_data = loader(
             f"Loading {ttype.upper()} sources…",
             _load_provider_episode_data_for_mirrors,
             ms.show_id,
             mirror_ep,
             ttype,
             provider_id=target_pid,
+            **loading_options,
         )
     if not cached_ep_data:
         cached_ep_data = {"episode": {"sourceUrls": []}}
@@ -2181,6 +2204,21 @@ def handle_mirrors_state(
         return out
 
     _live_deduped = []
+    def mirror_filter_chrome():
+        from ..ui.smart_filter import FilterField
+        values = []
+        for stream in _live_deduped:
+            resolution = str(stream.get('resolution') or '')
+            match = re.search(r'(\d+)p\b', resolution, re.I)
+            values.append(dict(
+                source=tuple(str(stream[key]) for key in ('source_name', 'source_parent_name', 'raw_source_name') if stream.get(key)),
+                quality=match[1] if match else resolution,
+                format=str(stream.get('type') or ''),
+            ))
+        return dict(filter_schema=(FilterField('title', aliases=('name',)),
+                    FilterField('source', aliases=('server',)),
+                    FilterField('quality', 'resolution', ('res', 'resolution')),
+                    FilterField('format', aliases=('type',))), filter_values=tuple(tuple(value.items()) for value in values))
     initial_source_loading = BackgroundLoadingStatus(
         LoadingTaskSpec(
             "initial-sources", LoadingOwner("mirrors", 0), "Loading sources…",
@@ -2307,22 +2345,7 @@ def handle_mirrors_state(
                 left_part = f"✘ No mirrors found • {src_str}"
             plain_status = f"{left_part} • Ctrl+R=refresh • ?=Help • Esc=back"
 
-        parts = []
-        if ui.ui_show_ctx:
-            ep_str = playback_mod._display_episode_label(
-                ui.ui_show_ctx, mirror_ep, ttype
-            )
-            app_core.build_info_panel(
-                ui.ui_show_ctx,
-                ttype,
-                w,
-                parts,
-                override_ep_str=ep_str,
-                local_only=getattr(ms, "_is_downloads", False),
-            )
-            from ..domain.metadata import genre_text
-            parts.append(genre_text(ui.ui_show_ctx))
-            parts.append(provider_label(ui.ui_show_ctx))
+        parts = mirror_details(w)
 
         toast = ui.pref_toast
         toast_time = ui.pref_toast_time
@@ -2426,6 +2449,7 @@ def handle_mirrors_state(
             header=init_hdr,
             top_header_fn=lambda _index: app_core._get_poster(ui.ui_show_ctx) if ui.ui_show_ctx else "",
             live_fn=_mirror_refresh,
+            chrome_fn=mirror_filter_chrome,
             tab_fn=_tab_pref,
             reverse_fn=_mirror_force_refresh,
             info_fn=app_core.make_single_show_info_fn(ui.ui_show_ctx, ui),

@@ -458,6 +458,32 @@ def with_loading(msg, fn, *args, **kwargs):
     return _run_loading_helper(msg, fn, args, kwargs, _paint_footer_loading)
 
 
+def with_list_loading(msg, fn, *args, title, header_fn, poster_fn=None, **kwargs):
+    """Show the destination's standard list frame throughout initial loading."""
+    from .frame_surface import compose, invalidate_text
+    from .legacy_list_picker import legacy_list_frame
+    from .picker import remember_screen_frame
+    from .terminal_output import write_terminal
+
+    invalidate_text()
+
+    def paint(snapshot, fd, spinner_style):
+        size = _content_size(fd)
+        header = header_fn(size.columns)
+        status = _loading_line(snapshot.message, size.columns, spinner_style)
+        frame, _, _ = legacy_list_frame(
+            title, [], [], -1, width=size.columns, height=size.lines,
+            header=header + "\n" + status,
+            poster=poster_fn() if poster_fn else None,
+            show_empty_info=True,
+        )
+        write_terminal(compose(frame, size.lines, size.columns) + "\033[?25l")
+        remember_screen_frame(frame.lines)
+        return size.lines
+
+    return _run_loading_helper(msg, fn, args, kwargs, paint)
+
+
 def render_anilist_menu_loading(status, loading_text=""):
     enter_alt_screen()
     from .picker import invalidate_screen_buffer

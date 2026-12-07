@@ -104,7 +104,7 @@ def test_filter_placeholder_aligned_hints_and_heavy_mark():
     assert not any('-- ' in line for line in lines)
     assert any("Senshi ✔" in line for line in lines)
     state.key("/")
-    assert "Filter providers…" in strip_ansi(state.lines(80, 30)[-1])
+    assert "title:" in strip_ansi(state.lines(80, 30)[-1])
     state.key("s")
     assert "Filter providers…" not in strip_ansi(state.lines(80, 30)[-1])
 

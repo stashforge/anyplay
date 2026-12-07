@@ -54,11 +54,10 @@ def run_playback_menu(player, labels, title, *, picker, clock=time.monotonic):
         return f"Returning to player in {remaining}s • Esc=player" if remaining <= 10 else "Esc=player"
 
     from ..ui.picker import invalidate_screen_buffer
-    from ..ui import terminal_images
-    from ..ui.terminal_output import write_terminal
 
     invalidate_screen_buffer()
-    write_terminal(terminal_images.clear_if_active() + "\033[H\033[2J")
+    # Preparation can paint a loading footer before the picker exists. Keep the
+    # player's frame and cover until the destination commits its first frame.
     player.send_cmd("show-text", "Choose in terminal", 3000)
     try:
         index = picker(prompt=title, options=labels, header_fn=header, key_fn=activity,
@@ -83,6 +82,7 @@ def playback_picker(picker, lifecycle, *args, **kwargs):
     original_key = kwargs.get("key_fn")
     original_exit = kwargs.get("exit_fn")
     original_header = kwargs.get("header_fn")
+    current_header = kwargs.get("header", "")
     from ..core.terminal import truncate_display
 
     def key(value, index):
@@ -90,7 +90,7 @@ def playback_picker(picker, lifecycle, *args, **kwargs):
         return original_key(value, index) if original_key else False
 
     def header(index):
-        text = original_header(index) if original_header else kwargs.get("header", "")
+        text = original_header(index) if original_header else current_header
         countdown = lifecycle["header_fn"](index)
         lines = str(text or "").splitlines()
         if lines:
@@ -103,6 +103,19 @@ def playback_picker(picker, lifecycle, *args, **kwargs):
             lines[-1] = MUTED + truncate_display(prefix + footer, shutil.get_terminal_size().columns - 1) + RESET
             return "\n".join(lines)
         return countdown
+
+    def track_header(callback):
+        def refresh(*pos, **named):
+            nonlocal current_header
+            result = callback(*pos, **named)
+            if isinstance(result, (tuple, list)) and len(result) >= 2:
+                current_header = result[1]
+            return result
+        return refresh
+
+    for name in ("live_fn", "tab_fn", "reverse_fn"):
+        if kwargs.get(name) is not None:
+            kwargs[name] = track_header(kwargs[name])
 
     return picker(*args, **{
         **kwargs, "key_fn": key, "header_fn": header,
@@ -129,6 +142,7 @@ def run_playback_view(player, view, flags, ui, *, selected_id=None):
     session = ViewSession(view, choose)
     if selected_id is not None:
         session.position.selected_id = selected_id
+        session.frame(session.current.id, session.generation).selection_intent.engaged = True
 
     def picker(**lifecycle):
         app_core.enter_alt_screen()

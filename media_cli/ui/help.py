@@ -14,7 +14,7 @@ def picker_help(
         "↑ / ↓": "Move selection",
         "Home / End": "Top/bottom item; query start/end when filtering",
         "Page Up / Down": "Move one visible page up/down",
-        "Type": "Filter visible items",
+        "/": "Start filtering; type only while the filter is active",
         "Backspace": "Edit filter",
         "Ctrl+U": "Clear filter",
         "Enter": select_label,

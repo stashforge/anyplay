@@ -250,6 +250,12 @@ def tui_pick(
     chrome_fn=None,
     keep_empty=False,
     item_key_fn: Callable[[int], Hashable] | None = None,
+    highlight_query_fn=None,
+    filter_error_fn=None,
+    filter_accept_fn=None,
+    filter_completion_fn=None,
+    filter_hint_fn=None,
+    filter_placeholder=None,
 ):
     """Bottom-anchored alt-screen picker with flipped (bottom-up) item list.
 
@@ -397,7 +403,11 @@ def tui_pick(
     loading_transition = False
     picker_started = time.monotonic()
     query = state.query if state is not None else initial_query
-    smart_filter_editing = bool(query)
+    smart_filter_editing = bool(query) or bool(state and state.filtering)
+    from .selection_intent import SelectionIntent
+    selection_intent = SelectionIntent(bool(query) or bool(state and (
+        state.selection_engaged if state.selection_engaged is not None else state.selected_index > 0
+    )) or initial_selected > 0)
     cursor_pos = len(query)
     if state is not None and state.query_cursor is not None:
         cursor_pos = min(state.query_cursor, len(query))
@@ -452,7 +462,11 @@ def tui_pick(
         last_terminal_size = None
 
     def smart_chrome():
-        return (chrome_fn() or {}) if chrome_fn else {}
+        chrome = dict(chrome_fn() or {}) if chrome_fn else {}
+        if not structured and not return_query_on_enter:
+            from .smart_filter import TEXT_FIELDS
+            chrome.setdefault('filter_schema', TEXT_FIELDS)
+        return chrome
 
     def filt_list():
         chrome = smart_chrome()
@@ -484,6 +498,8 @@ def tui_pick(
 
     def restored_selection(previous_key, previous_position):
         selectable = [pos for pos, index in enumerate(filt) if eligible(index)]
+        if not selection_intent.engaged:
+            return selectable[0] if selectable else 0
         matching = [pos for pos in selectable if keys[filt[pos]] == previous_key]
         return min(matching or selectable, key=lambda pos: abs(pos - previous_position), default=0)
 
@@ -591,6 +607,19 @@ def tui_pick(
             actual_header = header_fn(sel_idx)
         presentation_elapsed = time.monotonic() - presentation_started
         header_lines = actual_header.splitlines() if actual_header else []
+        if smart_filter_editing:
+            hint = filter_hint_fn(query) if filter_hint_fn else ''
+            error = filter_error_fn(query) if filter_error_fn else ''
+            if not query and filter_placeholder:
+                hint = filter_placeholder
+            elif not hint and filter_completion_fn and cursor_pos == len(query):
+                completion = filter_completion_fn(query)
+                hint = query + completion if completion else ''
+            if hint or error:
+                if header_lines:
+                    header_lines[-1] = hint or error
+                else:
+                    header_lines = [hint or error]
         wait_message = live_feedback.message("") if waiting_for_results() else ""
         if pending_delete_index is not None:
             if callable(delete_prompt):
@@ -660,6 +689,7 @@ def tui_pick(
         out = []
 
         visible = filt[scroll : scroll + max_vis] if filt else []
+        paint_query = highlight_query_fn(query) if highlight_query_fn else query
         items_shown = len(visible)
         item_max_w = max(20, cols - 3)
 
@@ -719,9 +749,9 @@ def tui_pick(
                 out.append(f"\033[2K{_fit_terminal_line(f'{indent}  {prefix}{label}', cols)}")
                 continue
             ptr = f"{_C_PTR}\u276f{_RST}" if is_sel and not disabled else " "
-            label = item_render_fn(oi, query, is_sel, eff_max_w) if item_render_fn and not legacy_framed else None
+            label = item_render_fn(oi, paint_query, is_sel, eff_max_w) if item_render_fn and not legacy_framed else None
             if label is None:
-                label = _render_item(options[oi], query, is_sel, max_w=eff_max_w)
+                label = _render_item(options[oi], paint_query, is_sel, max_w=eff_max_w)
             if multi_select:
                 is_marked = oi in marked_indices
                 box = (
@@ -807,11 +837,11 @@ def tui_pick(
         if legacy_framed:
             from .legacy_list_picker import LEGACY_SHORTCUTS, legacy_list_frame, legacy_row
 
-            frame_chrome = smart_chrome() if chrome_fn else {}
+            frame_chrome = smart_chrome()
             frame_schema = frame_chrome.get('filter_schema', ())
             if frame_schema:
                 from .smart_filter import compile_filter
-            paint_query = compile_filter(query, frame_schema).highlight if frame_schema else query
+            paint_query = highlight_query_fn(query) if highlight_query_fn else compile_filter(query, frame_schema).highlight if frame_schema else query
 
             def framed_name(index, width):
                 disabled = not eligible(index)
@@ -856,7 +886,7 @@ def tui_pick(
                 tui_layout="top", action_hint=action_hint,
                 poster=actual_top_header if flags.show_image else None,
                 render_name=framed_name, shortcuts=shortcuts,
-                chrome=dict(frame_chrome, filter_editing=smart_filter_editing, cursor_visible=blink_on) if chrome_fn else None, tab_viewports=tab_windows(ui),
+                chrome=dict(frame_chrome, filter_editing=smart_filter_editing, cursor_visible=blink_on), tab_viewports=tab_windows(ui),
                 priority=pending_delete_index is not None or (
                     bool(boundary_hint) and time.time() - boundary_hint_time < 1.5
                 ),
@@ -941,7 +971,7 @@ def tui_pick(
 
         filt = filt_list()
         sel = first_selectable(filt)
-        if state is not None:
+        if state is not None and (selection_intent.engaged or state.selection_engaged is None):
             selectable = [pos for pos, index in enumerate(filt) if eligible(index)]
             sel = min(selectable, key=lambda pos: abs(filt[pos] - state.selected_index), default=0)
             scroll = min(scroll, max(0, len(filt) - 1))
@@ -1104,7 +1134,7 @@ def tui_pick(
                                else auto_select_single_when_done)
                 # Local filtering must not turn a multi-result search into auto-entry.
                 selectable = [index for index in range(len(options)) if eligible(index)]
-                if not too_narrow and _done and auto_select and len(selectable) == 1 and selectable[0] in filt:
+                if not too_narrow and _done and auto_select and not selection_intent.engaged and len(selectable) == 1 and selectable[0] in filt:
                     target_idx = selectable[0]
                     sel = filt.index(target_idx)
                     if not _can_select(target_idx):
@@ -1205,6 +1235,7 @@ def tui_pick(
                     continue
 
                 key = _get_key(tty_fd)
+            selection_intent.observe(key, editing=smart_filter_editing)
             if key == "q" and not return_query_on_enter and not smart_filter_editing and not show_help and pending_delete_index is None:
                 key = "CTRL_C"
             if return_on_quit and key in ("", "EOF", "CTRL_C"):
@@ -1274,7 +1305,18 @@ def tui_pick(
                     continue
 
             smart = smart_chrome()
-            if smart.get('filter_schema') and not return_query_on_enter:
+            if not return_query_on_enter:
+                if smart_filter_editing and adjust_fn is not None and key in ('LEFT', 'RIGHT'):
+                    from .smart_filter import TEXT_FIELDS, field_completion, filter_value_options
+                    from types import SimpleNamespace
+                    schema = smart.get('filter_schema') or TEXT_FIELDS
+                    choices = filter_value_options((SimpleNamespace(filter_values=value) for value in smart.get('filter_values', ())), schema)
+                    completion = filter_completion_fn(query) if filter_completion_fn else field_completion(query, schema, choices)
+                    direction = adjustment_direction(key, query, cursor_pos)
+                    index = filt[sel] if filt and 0 <= sel < len(filt) and eligible(filt[sel]) else -1
+                    if direction is not None and index >= 0 and not (key == 'RIGHT' and completion) and adjust_fn(index, direction):
+                        result = -6
+                        break
                 if key == '/' and not smart_filter_editing:
                     smart_filter_editing = True
                     cursor_activity.edit(time.time())
@@ -1286,8 +1328,10 @@ def tui_pick(
                     from types import SimpleNamespace
                     editor = ListSelection([], '', query=query, cursor=cursor_pos, filtering=True)
                     if key == 'RIGHT' and cursor_pos == len(query):
-                        choices = filter_value_options((SimpleNamespace(filter_values=value) for value in smart.get('filter_values', ())), smart['filter_schema'])
-                        editor.query = accept_field_completion(query, smart['filter_schema'], choices)
+                        from .smart_filter import TEXT_FIELDS
+                        schema = smart.get('filter_schema') or TEXT_FIELDS
+                        choices = filter_value_options((SimpleNamespace(filter_values=value) for value in smart.get('filter_values', ())), schema)
+                        editor.query = filter_accept_fn(query) if filter_accept_fn else accept_field_completion(query, schema, choices)
                         editor.cursor = len(editor.query)
                     else:
                         editor.key(key)
@@ -1301,8 +1345,6 @@ def tui_pick(
                     if time.monotonic() - last_paint_at >= .05 or not select.select([tty_fd], [], [], 0)[0]:
                         render(filt)
                         _needs_redraw = False
-                    continue
-                if not smart_filter_editing and len(key) == 1 and key.isprintable() and key not in ('?', 's', 'a', 'o', 'i'):
                     continue
             selected_index = filt[sel] if filt and 0 <= sel < len(filt) and eligible(filt[sel]) else -1
             if adjust_fn is not None and not return_query_on_enter and selected_index >= 0:
@@ -1686,7 +1728,7 @@ def tui_pick(
                 boundary_hint = ""
 
                 boundary_action = ""
-                if len(key) == 1 and key.isprintable():
+                if len(key) == 1 and key.isprintable() and (return_query_on_enter or smart_filter_editing):
                     query = query[:cursor_pos] + key + query[cursor_pos:]
                     cursor_pos += 1
                     filt = filt_list()
@@ -1716,6 +1758,8 @@ def tui_pick(
         position = state if state is not None else PickerState()
         if position is not None:
             position.query = query
+            position.selection_engaged = selection_intent.engaged
+            position.filtering = smart_filter_editing
             position.query_cursor = cursor_pos
             position.cursor_activity = cursor_activity
             # sel is a filtered rank, never an option index. Do not call adapter

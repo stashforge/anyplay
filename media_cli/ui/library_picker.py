@@ -41,7 +41,9 @@ def run_library_picker(flags, ui, options, *, presentation, live_fn, header_fn, 
         selected_id = state.entries[state.selected][0] if state.selected < len(state.entries) else None
         rows, _message, ready = live_fn(state.query)
         state.entries = entries_for(rows)
-        state.selected = next((i for i, (key, _) in enumerate(state.entries) if key == selected_id), min(state.selected, max(0, len(rows) - 1)))
+        identities = [key for key, _ in state.entries]
+        chosen = state.selection_intent.choose(identities, selected_id, state.selected)
+        state.selected = identities.index(chosen) if chosen is not None else 0
         visible = state.visible()
         if visible and state.selected not in visible:
             state.selected = visible[0]
@@ -50,8 +52,10 @@ def run_library_picker(flags, ui, options, *, presentation, live_fn, header_fn, 
     state.entries = entries_for(options)
     saved = getattr(ui, "downloads_selection", None)
     if saved is not None:
-        selected_id, state.query, state.filtering, state.cursor = saved
-        state.selected = next((i for i, (key, _) in enumerate(state.entries) if key == selected_id), 0)
+        selected_id, state.query, state.filtering, state.cursor = saved[:4]
+        state.selection_intent.engaged = (saved[4] if len(saved) > 4 else True) or state.filtering or bool(state.query)
+        state.selected = next((i for i, (key, _) in enumerate(state.entries)
+                               if key == selected_id and state.selection_intent.engaged), 0)
 
     def render(width, height, _elapsed):
         refresh()
@@ -80,6 +84,7 @@ def run_library_picker(flags, ui, options, *, presentation, live_fn, header_fn, 
                                  shortcuts=(("enter", "open"), ("↑↓", "move"), ("/", "filter"), ("del", "delete"), ("?", "help"), ("esc", "back")))
 
     def key(key):
+        state.selection_intent.observe(key, editing=state.filtering)
         nonlocal confirming, status_override
         if key in ("CTRL_C", "EOF", ""):
             return -5
@@ -122,4 +127,4 @@ def run_library_picker(flags, ui, options, *, presentation, live_fn, header_fn, 
         return run_framed_screen(render, key)
     finally:
         selected_id = state.entries[state.selected][0] if state.selected < len(state.entries) else None
-        ui.downloads_selection = (selected_id, state.query, state.filtering, state.cursor)
+        ui.downloads_selection = (selected_id, state.query, state.filtering, state.cursor, state.selection_intent.engaged)

@@ -10,7 +10,7 @@ from .fuzzy import fuzzy_match, fuzzy_highlight
 
 
 LEGACY_SHORTCUTS = (("enter", "select"), ("↑↓", "move"),
-                    ("type", "filter"), ("esc", "back"))
+                    ("/", "filter"), ("esc", "back"))
 
 _NAVIGATION = re.compile(
     r"^(?:(?:ctrl|shift|alt)[+\- ]*[\w?←→↑↓/]+|"
@@ -59,7 +59,7 @@ class LegacySelection(ListSelection):
 def legacy_list_frame(title, options, visible, selected, *, width, height,
                       header="", query="", cursor=0, scroll=0, reverse=True,
                       poster=None, render_name=None, shortcuts=LEGACY_SHORTCUTS, priority=False,
-                      tui_layout="top", action_hint="", chrome=None, tab_viewports=None):
+                      tui_layout="top", action_hint="", chrome=None, tab_viewports=None, show_empty_info=False):
     # Only the final header row carries legacy controls/context/status.
     # Earlier rows remain generic details without domain interpretation.
     details = str(header or "").split("\n")
@@ -105,7 +105,6 @@ def legacy_list_frame(title, options, visible, selected, *, width, height,
         from types import SimpleNamespace
         from .smart_filter import compile_filter, filter_hint, field_completion, filter_placeholder, filter_value_options
         state.filtering = chrome.get('filter_editing', bool(query))
-        shortcuts = tuple(('/', label) if key == 'type' else (key, label) for key, label in shortcuts)
         choices = filter_value_options((SimpleNamespace(filter_values=value) for value in chrome.get('filter_values', ())), schema)
         if state.filtering:
             hint = filter_hint(query, schema, choices) or compile_filter(query, schema).error
@@ -126,6 +125,7 @@ def legacy_list_frame(title, options, visible, selected, *, width, height,
         badge=badge, tabs=chrome.get("tabs"),
         placeholder=filter_placeholder(schema) if schema else 'Filter titles…',
         completion=completion, cursor_visible=chrome.get('cursor_visible', True),
+        show_empty_info=show_empty_info,
     )
     offset = max(0, len(visible) - capacity - state.scroll_start) if reverse else state.scroll_start
     return frame, offset, max(1, capacity)

@@ -99,7 +99,7 @@ class UiState:
 
     # Active search query text inside the picker
     downloads_parent: str = "QUIT"
-    downloads_selection: tuple[str | None, str, bool, int] | None = None
+    downloads_selection: tuple[str | None, str, bool, int] | tuple[str | None, str, bool, int, bool] | None = None
 
     active_picker_query: str = ""
     """The live filter query string typed inside the current picker."""

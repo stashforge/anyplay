@@ -17,6 +17,8 @@ class PickerState:
     marked_indices: set[int] = field(default_factory=set)
     query_cursor: int | None = None
     cursor_activity: QueryCursor | None = field(default=None, repr=False, compare=False)
+    selection_engaged: bool | None = None
+    filtering: bool = False
 
     def __post_init__(self) -> None:
         self.validate()

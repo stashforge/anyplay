@@ -153,7 +153,7 @@ def test_plain_player_does_not_swallow_console_status(monkeypatch, capsys):
     assert 'Visible plain information' in output
 
 
-def test_short_player_keeps_original_controls_without_added_footer(monkeypatch):
+def test_short_player_uses_shared_header_and_footer(monkeypatch):
     import os
 
     from media_cli.context import FLAGS
@@ -169,10 +169,12 @@ def test_short_player_keeps_original_controls_without_added_footer(monkeypatch):
     player_screen._player_ui_state['mpv_props'] = {'duration':100,'playback-time':1}
     player_screen.render()
     body = frames[-1].split('\x1b[H',1)[1].split('\x1b[J',1)[0]
-    rows = body.split('\r\n')
+    from test_player_screen_resize import body as frame_rows
+    rows = frame_rows(frames[-1])
     assert len(rows) <= 12
     assert 'Q Quit' in rows[-1]
-    assert '\x1b[12;1H' not in frames[-1]
+    assert '\x1b[12;1H' in frames[-1]
+    assert 'Anyplay' in rows[0]
 
 
 def test_saved_stdout_reference_cannot_leak_after_capture_closes(tmp_path):
@@ -248,7 +250,9 @@ def test_loading_status_stays_with_loading_block_instead_of_screen_bottom(monkey
     body = frame.split('\x1b[H',1)[1].split('\x1b[J',1)[0]
     assert 'Requesting episode metadata' in strip_ansi(body)
     assert 'Requesting episode metadata' not in strip_ansi(frame.split('\x1b[J',1)[1])
-    rows = strip_ansi(body).split('\r\n')
-    assert rows[-1].endswith('Requesting episode metadata')
+    from test_player_screen_resize import body as frame_rows
+    rows = frame_rows(frame)
+    assert any('Requesting episode metadata' in row for row in rows[:-2])
+    assert 'cancel' in rows[-1]
     assert 'cancel' in strip_ansi(body).lower()
-    assert body.index('cancel') < body.index('Requesting episode metadata')
+    assert body.index('Requesting episode metadata') < body.index('cancel')

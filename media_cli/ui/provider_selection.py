@@ -1,6 +1,7 @@
 """Provider list presentation: fixed chrome and configurable result anchoring."""
 from .list_selection import ListSelection
-from .fuzzy import fuzzy_match
+from dataclasses import dataclass
+from .smart_filter import FilterField, compile_filter
 
 from ..core.terminal import sanitize_terminal_text
 from .screen_chrome import run_framed_screen
@@ -53,11 +54,15 @@ def render_provider_info(key, meta, current, *, width=80, theme=MINT_SCREEN_THEM
     return result
 
 
+@dataclass
 class ProviderSelection(ListSelection):
+    filter_schema: tuple = (FilterField('title', aliases=('name',)), FilterField('type'), FilterField('language'))
+
     def visible(self):
-        query = self.query.casefold()
+        plan = compile_filter(self.query, self.filter_schema)
         matches = [i for i, (key, meta) in enumerate(self.entries)
-                   if fuzzy_match(query, f"{meta.get('name', key)} {category(meta)} {' '.join(meta.get('languages',()))} {'songs' if category(meta) == 'Music' else 'trackers' if category(meta) == 'Tracker' else ''}") is not None]
+                   if plan.matches(f"{meta.get('name', key)} {category(meta)} {' '.join(meta.get('languages',()))} {'songs' if category(meta) == 'Music' else 'trackers' if category(meta) == 'Tracker' else ''}",
+                                   dict(title=meta.get('name', key), type=category(meta), language=meta.get('languages', ())))]
         order = {name: index for index, name in enumerate(('Tracker', 'Music', 'Anime', 'Donghua', 'Movies / Shows', 'Torrents'))}
         return sorted(matches, key=lambda i: order.get(category(self.entries[i][1]), 99))
 

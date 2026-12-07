@@ -16,6 +16,8 @@ def title_provider_key(title, default="allanime"):
 
 def wrap_title(text, columns, max_lines=2):
     """Wrap text within a fixed number of terminal display rows, word-aware."""
+    if columns <= 0 or max_lines <= 0:
+        return ""
     if display_width(text) <= columns:
         return text
 
@@ -40,7 +42,12 @@ def wrap_title(text, columns, max_lines=2):
                     current_width = 0
 
                 while display_width(word) > columns:
-                    w_line, word = split_display_prefix(word, columns)
+                    w_line, remainder = split_display_prefix(word, columns)
+                    if remainder == word:
+                        # A wide glyph cannot fit a one-cell viewport. Consume
+                        # it with a bounded placeholder instead of looping.
+                        w_line, remainder = "…", word[1:]
+                    word = remainder
                     lines.append(w_line)
 
                 if word:

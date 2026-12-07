@@ -90,6 +90,15 @@ def shortcut_content(width, shortcuts):
     return fit_styled_text(StyledText(tuple(runs)), columns=max(1, width))
 
 
+def detail_header(title, show, width):
+    """Shared header for the player and scrollable information overlay."""
+    from .styled_text import render_styled_text
+    show = show or {}
+    badge = str(show.get('_provider_name') or show.get('_provider') or show.get('provider') or '')
+    return [render_styled_text(line, width=width, theme=MINT_SCREEN_THEME)
+            for line in screen_header(title, width=max(1, width - 1), badge=badge)]
+
+
 def shortcut_footer(width, shortcuts, *, query=None, message="", message_priority=False, theme=MINT_SCREEN_THEME):
     """Exactly two rows: divider, then shortcuts or the active filter editor."""
     limit = max(1, width - 1)
@@ -108,6 +117,14 @@ def shortcut_footer(width, shortcuts, *, query=None, message="", message_priorit
         from .styled_text import render_styled_text
         content = render_styled_text(shortcut_content(limit, shortcuts), width=width, theme=theme)
     return [rule, truncate_display(content, limit)]
+
+
+def place_footer(lines, height, footer):
+    """Anchor footer rows at the viewport bottom for every full-screen layout."""
+    height = max(1, height)
+    footer = footer[-height:]
+    budget = height - len(footer)
+    return list(lines[:budget]) + [""] * max(0, budget - len(lines)) + list(footer)
 
 
 class ScreenTransition(Exception):

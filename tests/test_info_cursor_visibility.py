@@ -9,6 +9,7 @@ def test_info_close_keeps_cursor_hidden_in_parent_tui(monkeypatch,in_tui,expecte
     monkeypatch.setattr(display,'is_alt_screen_active',lambda:in_tui)
     monkeypatch.setattr(info_screen,'_build_content',lambda *args:[])
     monkeypatch.setattr(info_screen,'_read_key',lambda fd:'ESC')
+    monkeypatch.setattr(info_screen.select, 'select', lambda *args: ([0], [], []))
     monkeypatch.setattr(terminal_images,'replace_for_frame',lambda **kw:'')
     monkeypatch.setattr(terminal_images,'clear_now',lambda:'')
     monkeypatch.setattr(terminal_output,'write_terminal',frames.append)
@@ -30,7 +31,44 @@ def test_info_cover_finishes_without_another_keypress(monkeypatch):
     monkeypatch.setattr(terminal_images, 'replace_for_frame', lambda **kw: '')
     monkeypatch.setattr(terminal_images, 'clear_now', lambda: '')
     monkeypatch.setattr(terminal_output, 'write_terminal', frames.append)
-    monkeypatch.setattr('select.select', lambda *args: ([], [], []))
+    monkeypatch.setattr('select.select', lambda *args: ([0] if len(calls) >= 3 else [], [], []))
     monkeypatch.setattr('media_cli.ui.covers.poster_symbol_lines', lambda raw, *args: [raw] if raw else [])
     info_screen._show_info_screen({'name': 'Title'}, 0, poster_manager=manager, ui=SimpleNamespace())
     assert any('COVER_READY' in frame for frame in frames)
+
+
+def test_info_resize_without_input_keeps_chrome_and_scroll(monkeypatch):
+    import os
+    from media_cli.ui import viewport
+    from media_cli.core.terminal import strip_ansi
+
+    size = [os.terminal_size((140, 32))]
+    frames = []
+    polls = []
+    keys = iter(('DOWN', 'ESC'))
+    monkeypatch.setattr(viewport, 'configured_max_width', lambda: 80)
+    monkeypatch.setattr(os, 'get_terminal_size', lambda *a: size[0])
+    monkeypatch.setattr(info_screen, '_build_content', lambda *a: [f'Line {i}' for i in range(80)])
+    monkeypatch.setattr(info_screen, '_read_key', lambda fd: next(keys))
+    monkeypatch.setattr(terminal_images, 'replace_for_frame', lambda **kw: '')
+    monkeypatch.setattr(terminal_images, 'clear_now', lambda: '')
+    monkeypatch.setattr(terminal_output, 'write_terminal', frames.append)
+
+    def poll(*args):
+        polls.append(None)
+        if len(polls) == 2:
+            size[0] = os.terminal_size((160, 20))
+            return [], [], []
+        return [0], [], []
+
+    monkeypatch.setattr(info_screen.select, 'select', poll)
+    info_screen._show_info_screen({'name': 'Title', '_provider_name': 'AnimeXin'}, 0,
+                                  poster_manager=None, ui=None)
+    painted = [frame for frame in frames if 'Anyplay' in frame]
+    assert len(painted) == 3
+    assert '\033[2J' in painted[-1]
+    assert 'Line 1' in painted[-1]  # the scroll position survives resizing
+    for frame in painted:
+        assert 'Info' in strip_ansi(frame) and 'AnimeXin' in strip_ansi(frame)
+        assert 'scroll' in strip_ansi(frame) and 'back' in strip_ansi(frame)
+    assert '\033[19;1H' in painted[-1]  # fixed footer divider matches standard lists

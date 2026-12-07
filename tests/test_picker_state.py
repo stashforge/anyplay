@@ -400,10 +400,10 @@ def test_terminal_filter_excluding_single_live_result_does_not_auto_select():
     result, _ = run_terminal("""
 state = PickerState(query='missing')
 value = pick('EmptyFilterTest', ['Only'], state=state,
-             live_fn=lambda query: (['Only'], '', True), auto_select_single_when_done=True)
+             live_fn=lambda query: (['Only'], '', True), auto_select_single_when_done=True, return_on_quit=True)
 print('RESULT:' + json.dumps([value, state.query]) + 'END_RESULT', flush=True)
-""", [(b"EmptyFilterTest", b"\x1b")])
-    assert result == [-2, "missing"]
+""", [(b"EmptyFilterTest", b"\x03")])
+    assert result == [-5, "missing"]
 
 
 def test_plain_filtering_multiple_results_to_one_requires_confirmation():
@@ -423,7 +423,7 @@ options = ['Alpha', 'Beta']
 value = pick('LiveFilter', options, live_fn=lambda query: (options, '', True),
              auto_select_single_when_done=True, return_on_quit=True)
 print('RESULT:' + json.dumps(value) + 'END_RESULT', flush=True)
-""", [(b"LiveFilter", b"Alpha"), (b"1/2", b"\x03")])
+""", [(b"LiveFilter", b"/Alpha"), (b"1/2", b"\x03")])
     assert result == -5
 
 

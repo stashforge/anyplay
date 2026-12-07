@@ -28,6 +28,7 @@ class FrameOutput(StringIO):
 
 @pytest.fixture
 def output(monkeypatch):
+    monkeypatch.setattr(info_screen.select, "select", lambda *args: ([0], [], []))
     stream = FrameOutput()
     streams = SimpleNamespace(stdout=stream, stderr=stream, __stdout__=stream, __stderr__=stream, stdin=SimpleNamespace(isatty=lambda: True, fileno=lambda: -1))
     for module in (info_screen, player_screen, download_manager, display):

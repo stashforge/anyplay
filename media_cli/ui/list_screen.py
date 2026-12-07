@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from ..core.terminal import display_width, sanitize_terminal_text, sanitize_input_text, truncate_display
 from ..state.theme import MINT_SCREEN_THEME
 from .covers import compact_cover, info_cover_size, placeholder_cover, poster_symbol_lines, poster_uses_native_protocol
-from .screen_chrome import RESET, role_prefix, shortcut_footer, screen_header
+from .screen_chrome import RESET, role_prefix, shortcut_footer, screen_header, place_footer
 from .row_text import render_row_text
 from .styled_text import StyledText, TextRun, render_styled_text
 
@@ -31,8 +31,17 @@ def list_column_label(title):
 
 
 def list_screen_frame(state, title, *, width, height, info=(), status="", badge="", shortcuts=(),
-                      placeholder="Filter…", cursor_visible=True, completion="", poster=None, reserve_cover=False, summary_context="", status_priority=False, summary_noun="results", empty="No matching results", theme=MINT_SCREEN_THEME, tabs=None, columns_header=""):
+                      placeholder="Filter…", cursor_visible=True, completion="", poster=None, reserve_cover=False, summary_context="", status_priority=False, summary_noun="results", empty="No matching results", theme=MINT_SCREEN_THEME, tabs=None, columns_header="", show_empty_info=False):
     lines = [""] * max(1, height)
+    if state.filtering and ':' not in placeholder:
+        from .smart_filter import filter_placeholder, filter_hint, field_completion
+        schema = state.filter_schema
+        placeholder = filter_placeholder(schema)
+        if not completion and state.cursor == len(state.query):
+            completion = field_completion(state.query, schema)
+        hint = filter_hint(state.query, schema)
+        if hint and not status_priority:
+            status = role_prefix(theme, 'muted') + hint + RESET
     limit = max(1, width - 1)
     def style(role):
         return role_prefix(theme, role)
@@ -85,7 +94,8 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
     poster_width, cover_rows = info_cover_size()
     if poster:
         poster = compact_cover(poster) or ("" if poster_uses_native_protocol(poster) else poster)
-    has_cover_slot = bool(poster or reserve_cover) and width >= 60 and height >= 26 and visible and state.selected in visible
+    has_info = bool(visible and state.selected in visible) or show_empty_info
+    has_cover_slot = bool(poster or reserve_cover) and width >= 60 and height >= 26 and has_info
     if has_cover_slot and not poster:
         poster = placeholder_cover()
     info_count = (5 if len(info) >= 5 and height >= 26 else 4) if height >= 17 else (2 if height >= 12 else 1)
@@ -149,7 +159,7 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
             row += hint_text
         put(rows_top + offset, row)
     put(info_start, style("separator") + "─" * limit + RESET)
-    if visible and state.selected in visible:
+    if has_info:
         for offset, line in enumerate(info[:info_count]):
             indent = poster_width + 1 if poster_height else 0
             row = info_start + 1 + offset
@@ -172,7 +182,7 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
             block = "\033[7m" + under + "\033[27m" if cursor_visible else under
             query = (style("muted") if not state.query else "") + before
             query += (style("muted") if completion and cursor == len(text) else "") + block + after + RESET
-        lines[-2:] = shortcut_footer(width, shortcuts, query=query, message=status, message_priority=status_priority, theme=theme)
+        lines = place_footer(lines, height, shortcut_footer(width, shortcuts, query=query, message=status, message_priority=status_priority, theme=theme))
     return ScreenFrame(lines, native, poster_row + 1, 0, poster_width, poster_height)
 
 

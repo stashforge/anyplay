@@ -155,6 +155,7 @@ def test_nested_info_never_restores_outer_terminal(monkeypatch, terminal, interr
 
     monkeypatch.setattr(os, "open", open_terminal)
     monkeypatch.setattr(info_screen, "_read_key", read_key)
+    monkeypatch.setattr(info_screen, "_input_ready", lambda fd: True)
     with TerminalRuntime(fd=slave) as runtime:
         with monkeypatch.context() as scope:
             scope.setattr(termios, "tcsetattr", change_mode)
@@ -204,6 +205,7 @@ def test_info_enrichment_uses_loading_before_first_frame(monkeypatch, terminal):
     monkeypatch.setattr(display, "with_loading", loading)
     monkeypatch.setattr(info_screen, "_build_content", build)
     monkeypatch.setattr(info_screen, "_read_key", lambda fd: "Q")
+    monkeypatch.setattr(info_screen, "_input_ready", lambda fd: True)
     monkeypatch.setattr(os, "open", open_terminal)
     with TerminalRuntime(fd=slave):
         info_screen.show_info_screen(show)

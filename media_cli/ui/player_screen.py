@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import os
-from .viewport import content_size as _content_size, positioned_lines
+from .viewport import content_size as _content_size, positioned_lines, layout_signature
 import re
 import sys
 import threading
@@ -480,21 +480,24 @@ def _playback_episode_summary(show: dict | None, player_state: dict, ttype: str 
 
 
 def _player_shortcuts(show, state, width):
-    groups = ["Q Quit", "M Quality/Mirrors"]
+    groups = [("Q", "Quit"), ("M", "Quality/Mirrors")]
     if show.get("_provider") == "animethemes":
         if state.get("versions_available"):
-            groups.append("V Versions")
-        groups.append(f"R Repeat: {state.get('repeat_mode') or 'Off'}")
+            groups.append(("V", "Versions"))
+        groups.append(("R", f"Repeat: {state.get('repeat_mode') or 'Off'}"))
         if state.get("audio_only"):
-            groups.extend(["Space Pause", "Left/Right Seek 5s"])
-    groups.append("Shift+Left/Right Previous/Next")
-    lines = []
-    for group in groups:
-        if lines and len(lines[-1]) + len(group) + 3 <= max(1, width - 4):
-            lines[-1] += "   " + group
-        else:
-            lines.append(group)
-    return lines
+            groups.extend([("Space", "Pause"), ("Left/Right", "Seek 5s")])
+    groups.append(("Shift+Left/Right", "Previous/Next"))
+    rows = [[]]
+    used = 0
+    for key, label in groups:
+        length = len(key) + len(label) + 1
+        if rows[-1] and used + length + 3 > max(1, width - 4):
+            rows.append([])
+            used = 0
+        rows[-1].append((key, label))
+        used += length + 3
+    return rows
 
 
 def render(
@@ -622,7 +625,10 @@ def render(
         w, h = _content_size(sys.stdin.fileno())
     except Exception:
         w, h = 80, 24
-    resized = w != s.get("_cached_w") or h != s.get("_cached_h")
+    geometry = layout_signature()
+    resized = (w != s.get("_cached_w") or h != s.get("_cached_h")
+               or geometry != s.get("_cached_geometry")
+               or is_playing != s.get("_cached_playing"))
     if resized:
         s["_row_state"] = None  # force full render
     compact = h < 24
@@ -643,6 +649,20 @@ def render(
     )
     poster_changed = resized or poster_key != s.get("_last_poster_key")
 
+    from .screen_chrome import detail_header, shortcut_footer, place_footer
+    chrome = detail_header("Playing", show, w) + [""]
+    footer = []
+    if is_playing:
+        shortcut_lines = _player_shortcuts(show, s, w)
+        # Small windows retain progress and the primary controls first.
+        if h < 16:
+            shortcut_lines = [[("Q", "Quit"), ("M", "Mirrors")]]
+        footer = shortcut_footer(w, shortcut_lines[0])
+        for row in shortcut_lines[1:]:
+            footer.append(shortcut_footer(w, row)[1])
+    else:
+        hint_key, _, hint_label = _loading_cancel_hint(loading_snapshot).partition(' ')
+        footer = shortcut_footer(w, [(hint_key, hint_label)])
     content = []
 
     try:
@@ -698,10 +718,9 @@ def render(
         content.append(bar)
         _idx_time = len(content)
         content.append(f"{TEXT_COLOR}{time_line}\033[0m")
-        shortcut_lines = _player_shortcuts(show, s, w)
         poster_rows = POSTER_HEIGHT if poster_raw else 0
         # Leave the final terminal row unused: writing there can scroll the frame.
-        detail_budget = max(0, h - 1 - poster_rows - len(content) - len(shortcut_lines) - 1)
+        detail_budget = max(0, h - len(chrome) - len(footer) - poster_rows - len(content) - 1)
         detail_lines = []
         genres = show.get("genres") if isinstance(show, dict) else None
         if not genres and isinstance(show, dict):
@@ -733,20 +752,25 @@ def render(
         if detail_lines:
             content.append("")
             content.extend(detail_lines)
-        if len(content) + len(shortcut_lines) < h - 1 - poster_rows:
-            content.append("")
-        content.extend(f"{_style('player.shortcut')}{line}\033[0m" for line in shortcut_lines)
     else:
         content.append("")
         content.append(f"{SECTION_LABEL}Status{RESET}")
 
         content.append(_loading_status_line(s, loading_snapshot))
-        content.append(f"{_style('player.shortcut')}{_loading_cancel_hint(loading_snapshot)}\033[0m")
         content.append("")
-        for sl in s["status_lines"]:
-            content.append(sl)
+        log_budget = max(0, h - len(chrome) - len(footer) - (POSTER_HEIGHT if poster_raw else 0) - len(content))
+        if log_budget:
+            content.extend(s["status_lines"][-log_budget:])
 
-    out = []
+    if is_playing and h < 12:
+        chrome = chrome[:2]
+        content = content[_idx_state:_idx_time + 1]
+        _idx_state, _idx_bar, _idx_time = 0, 1, 2
+    elif not is_playing and h < 12:
+        chrome = chrome[:2]
+        content = [_loading_status_line(s, loading_snapshot)]
+
+    out = list(chrome)
     if poster_raw:
         poster_lines = _poster_symbol_lines(poster_raw, POSTER_HEIGHT, w)
         for row in range(POSTER_HEIGHT):
@@ -761,13 +785,16 @@ def render(
     for line in content[:max(0, h - 1 - len(out))]:
         out.append(f"\033[2K{_fit_terminal_line(line, w)}")
 
+    if footer:
+        out = ["\033[2K" + line for line in place_footer(out, h, footer)]
+
     if out:
         clear_images = ""
         if not s.get("_cleared_terminal_image") or poster_changed:
             clear_images = terminal_images.replace_for_frame(has_image=bool(native_poster))
             s["_cleared_terminal_image"] = True
         s["_last_poster_key"] = poster_key
-        overlay = f"\033[1;1H{native_poster}" if native_poster and poster_changed else ""
+        overlay = f"\033[{len(chrome) + 1};1H{native_poster}" if native_poster and poster_changed else ""
         _safe_stdout_write(
             clear_images + ("\033[H\033[2J" if resized else "\033[H") + positioned_lines(out) + "\033[J"
             + overlay + "\033[1;1H\033[?25l"
@@ -776,9 +803,11 @@ def render(
     # ── Cache terminal size and dynamic row positions for partial render ──
     s["_cached_w"] = w
     s["_cached_h"] = h
+    s["_cached_geometry"] = geometry
+    s["_cached_playing"] = is_playing
     poster_row_count = POSTER_HEIGHT if poster_raw else 0
-    content_start = poster_row_count + 1
-    if is_playing and content_start + _idx_time < h:
+    content_start = len(chrome) + poster_row_count + 1
+    if is_playing and content_start + _idx_time <= h - len(footer):
         s["_row_state"] = content_start + _idx_state
         s["_row_bar"]   = content_start + _idx_bar
         s["_row_time"]  = content_start + _idx_time
@@ -818,7 +847,8 @@ def update_mpv_props(props: dict | None) -> None:
         except Exception:
             cur_w, cur_h = w, s.get("_cached_h", 0)
 
-        if cur_w == w and cur_h == s.get("_cached_h", 0):
+        if (cur_w == w and cur_h == s.get("_cached_h", 0)
+                and layout_signature() == s.get("_cached_geometry")):
             state_str = _playback_status_text(props, audio_only=bool(s.get("audio_only")))
             pt_sec  = props.get("playback-time", 0) or 0
             dur_sec = props.get("duration", 0) or 0

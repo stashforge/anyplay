@@ -21,7 +21,7 @@ from .smart_filter import accept_field_completion, filter_value_options, field_c
 from .terminal_runtime import terminal_application
 from .theme import DEFAULT_THEME
 from .view_backend import ViewInputContext
-from .view_model import visible_items
+from .view_model import visible_items, filter_schema_for
 from .view_position_memory import ViewPositionMemory
 from .view_presentation import ViewPresentation
 from .view_renderer import ViewRenderer
@@ -50,7 +50,10 @@ def _save_position(frame, rows, state):
     selected = rows[state.selected_index].id if 0 <= state.selected_index < len(rows) else None
     visible = [item for item in visible_items(frame.view, state.query) if item.selectable]
     valid = {item.id for item in visible}
-    if selected in valid:
+    frame.selection_intent.engaged |= bool(state.selection_engaged)
+    if not frame.selection_intent.engaged and rows != frame.view.items:
+        position.selected_id = visible[0].id if visible else None
+    elif selected in valid:
         position.selected_id = selected
     elif position.selected_id not in valid:
         current_indices = {item.id: index for index, item in enumerate(frame.view.items)}
@@ -146,6 +149,7 @@ def _run_view_session(flags, ui, session, *, picker=None, poster_manager=None, t
         view, generation, version = session.current, session.generation, session.version
         frame = session.frame(view.id, generation)
         rows = view.items
+        schema = filter_schema_for(view)
         for item in rows:
             for content in (item.label, item.hint, item.prefix):
                 if isinstance(content, StyledText):
@@ -155,6 +159,7 @@ def _run_view_session(flags, ui, session, *, picker=None, poster_manager=None, t
         ids = {item.id: index for index, item in enumerate(rows)}
         state = frame.picker_state or PickerState()
         state.query = frame.position.query
+        state.selection_engaged = frame.selection_intent.engaged
         state.selected_index = ids.get(frame.position.selected_id, 0)
         state.scroll = frame.position.scroll
         state.marked_indices = {ids[item_id] for item_id in frame.position.marked_ids if item_id in ids}
@@ -208,8 +213,8 @@ def _run_view_session(flags, ui, session, *, picker=None, poster_manager=None, t
 
         def header(index):
             focus(index)
-            if view.filter_schema:
-                error = compile_filter(frame.position.query, view.filter_schema).error
+            if schema:
+                error = compile_filter(frame.position.query, schema).error
                 if error:
                     from .screen_chrome import role_prefix
                     return role_prefix(theme, "muted") + sanitize_terminal_text(error) + "\033[0m"
@@ -275,6 +280,7 @@ def _run_view_session(flags, ui, session, *, picker=None, poster_manager=None, t
                                          blocked=presentation.blocked_action)
 
         def key(key, index):
+            frame.selection_intent.observe(key, editing=bool(frame.position.query))
             return backend.handle_key(key, index, input_context)
 
         def frame_ready():
@@ -318,22 +324,22 @@ def _run_view_session(flags, ui, session, *, picker=None, poster_manager=None, t
                 return None
             return render_row_text(content, columns=max(0, width), query=query, selected=selected, theme=theme)
 
-        value_options = filter_value_options(rows, view.filter_schema) if view.filter_schema else {}
+        value_options = filter_value_options(rows, schema) if schema else {}
         # Only field-aware views need these hooks. Do not send unsupported
         # no-op keywords to legacy adapters; explicit modern screens need them too.
         filter_hooks = dict(
-                highlight_query_fn=(lambda query: compile_filter(query, view.filter_schema).highlight)
-                    if view.filter_schema else None,
-                filter_error_fn=(lambda query: compile_filter(query, view.filter_schema).error)
-                    if view.filter_schema else None,
-                filter_accept_fn=(lambda query: accept_field_completion(query, view.filter_schema, value_options))
-                    if view.filter_schema else None,
-                filter_completion_fn=(lambda query: field_completion(query, view.filter_schema, value_options))
-                    if view.filter_schema else None,
-                filter_hint_fn=(lambda query: filter_hint(query, view.filter_schema, value_options))
-                    if view.filter_schema else None,
-                filter_placeholder=filter_placeholder(view.filter_schema) if view.filter_schema else None,
-        ) if view.filter_schema else {}
+                highlight_query_fn=(lambda query: compile_filter(query, schema).highlight)
+                    if schema else None,
+                filter_error_fn=(lambda query: compile_filter(query, schema).error)
+                    if schema else None,
+                filter_accept_fn=(lambda query: accept_field_completion(query, schema, value_options))
+                    if schema else None,
+                filter_completion_fn=(lambda query: field_completion(query, schema, value_options))
+                    if schema else None,
+                filter_hint_fn=(lambda query: filter_hint(query, schema, value_options))
+                    if schema else None,
+                filter_placeholder=filter_placeholder(schema) if schema else None,
+        ) if schema else {}
         try:
             result = renderer.pick(
                 flags, ui, prompt, options,

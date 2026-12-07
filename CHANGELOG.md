@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.12.2 — 2026-12-07
+
+### Added
+
+- Installable `anyplay(1)` manual page.
+- Smart filters for mirror source, quality and format.
+
+### Fixed
+
+- Shared player layout during loading and playback, Info layout, and resize alignment.
+- Mirror loading animations, live status messages and the first-open loading frame.
+- Slash-only filtering and filter-state preservation across terminal screens.
+- Default focus after background loading, while preserving deliberate selections across updates and reopened screens.
+- Text wrapping when terminals report zero width or cannot fit a wide character.
+
 ## 0.12.1 — 2026-11-30
 
 ### Fixed

@@ -14,7 +14,7 @@ from media_cli.ui.loading_model import LoadingProgress
     "complete", "progress", "back", "error", "counted-back", "counted-error",
     "torrent-back", "torrent-error", "torrent-complete", "torrent-handoff", "torrent-combined",
     "hint-complete", "hint-fresh", "hint-added", "hint-cleared",
-    "dependency-error", "dependency-alternative",
+    "dependency-error", "dependency-alternative", "player-fresh",
 ])
 def test_mirror_loading_states_use_shared_status_and_retire(monkeypatch, next_state):
     from media_cli.app import playback_menu as menu
@@ -60,9 +60,17 @@ def test_mirror_loading_states_use_shared_status_and_retire(monkeypatch, next_st
     monkeypatch.setattr(menu.streams, "start_bg_resolve", lambda *args: None)
     monkeypatch.setattr(menu, "_torrent_mirror_augmenting", {key} if torrent_at_entry else set())
     monkeypatch.setattr(menu, "_start_torrent_mirror_augmentation", lambda *args: None)
-    monkeypatch.setattr(menu.app_core, "_get_cached_ep_data", lambda *args: None if next_state == "hint-fresh" else cache[0])
+    monkeypatch.setattr(menu.app_core, "_get_cached_ep_data", lambda *args: None if next_state in ("hint-fresh", "player-fresh") else cache[0])
     if next_state == "hint-fresh":
         monkeypatch.setattr(menu.app_core, "with_loading", lambda *args, **kwargs: data)
+    if next_state == "player-fresh":
+        from media_cli.ui import display
+        def loading(message, work, *args, **kwargs):
+            assert kwargs['title'].endswith('Mirrors')
+            assert callable(kwargs['header_fn']) and callable(kwargs['poster_fn'])
+            return data
+        monkeypatch.setattr(display, 'with_list_loading', loading)
+        monkeypatch.setattr(menu.app_core, 'with_loading', lambda *a, **kw: pytest.fail('Player footer loader used'))
     monkeypatch.setattr(menu.app_core, "_set_cached_ep_data", lambda *args: None)
     monkeypatch.setattr(menu.app_core, "_stream_snapshot", lambda *args, **kwargs: [])
     monkeypatch.setattr(menu.app_core, "make_single_show_info_fn", lambda *args: None)
@@ -78,6 +86,9 @@ def test_mirror_loading_states_use_shared_status_and_retire(monkeypatch, next_st
         monkeypatch.setattr(menu.app_core, "_stream_snapshot", lambda *a, **kw: [{"link": "good", "source_name": "Good", "resolution": "720p"}])
 
     def pick(*args, **kwargs):
+        from media_cli.ui.smart_filter import compile_filter, filter_value_options
+        chrome = kwargs['chrome_fn']()
+        assert {field.name for field in chrome['filter_schema']} == {'title', 'source', 'quality', 'format'}
         if dependency_case:
             assert "install beautifulsoup4" not in strip_ansi(kwargs["header"]), "Loading takes precedence"
             alive[0] = False
@@ -89,6 +100,11 @@ def test_mirror_loading_states_use_shared_status_and_retire(monkeypatch, next_st
                 rows, header, done = kwargs["live_fn"]()
                 assert rows and done
                 assert "install beautifulsoup4" in strip_ansi(header)
+                chrome = kwargs['chrome_fn']()
+                values = dict(chrome['filter_values'][0])
+                assert compile_filter('quality:>=720p source:Good', chrome['filter_schema']).matches(rows[0], values)
+                choices = filter_value_options((SimpleNamespace(filter_values=value) for value in chrome['filter_values']), chrome['filter_schema'])
+                assert choices['source'] == ('Good',)
             return -2
         if torrent_at_entry:
             header = strip_ansi(kwargs["header"])
@@ -160,6 +176,7 @@ def test_mirror_loading_states_use_shared_status_and_retire(monkeypatch, next_st
         return menu.handle_mirrors_state(
             CliFlags(), UiState(), MachineState(show_id="show", current_ep="1"),
             {}, SimpleNamespace(provider="anipm" if hint_case else "anikoto"), "sub", lambda *args: False,
+            picker_override=pick if next_state == "player-fresh" else None,
         )
 
     if next_state == "dependency-error":
@@ -174,3 +191,30 @@ def test_mirror_loading_states_use_shared_status_and_retire(monkeypatch, next_st
     assert reads[-1] is False
     assert checks[-1] == (False, None)
     assert torrents[-1] == (False, None)
+
+
+def test_initial_mirror_loading_uses_standard_list_frame_before_work(monkeypatch):
+    import os
+    from media_cli.ui import display, frame_surface, terminal_output, viewport
+    frames = []
+    monkeypatch.setattr(os, 'get_terminal_size', lambda *a: os.terminal_size((100, 30)))
+    monkeypatch.setattr(viewport, 'configured_padding', lambda: (0, 0, 0, 0))
+    monkeypatch.setattr(terminal_output, 'write_terminal', frames.append)
+    monkeypatch.setattr(frame_surface, 'compose', lambda frame, *a: '\n'.join(frame.lines))
+
+    def driver(message, work, args, kwargs, paint):
+        paint(SimpleNamespace(message=message), 0, 'dots')
+        return work(*args, **kwargs)
+
+    def work():
+        text = strip_ansi(frames[-1])
+        assert 'Anyplay' in text and 'History · Mirrors' in text
+        assert '0 results' in text and 'quality' in text
+        assert 'Example title' in text and 'Loading SUB sources' in text
+        assert 'Playing' not in text
+        assert len(text.splitlines()) == 30
+        return 'ready'
+
+    monkeypatch.setattr(display, '_run_loading_helper', driver)
+    assert display.with_list_loading('Loading SUB sources…', work,
+                                     title='History · Mirrors', header_fn=lambda w: 'Example title') == 'ready'

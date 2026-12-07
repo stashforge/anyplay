@@ -136,3 +136,27 @@ def test_cancelled_preparation_keeps_only_ui_position_changes(monkeypatch):
     )
     assert ui._view_positions == {("menu",): saved}
     assert ms.query_str == "original"
+
+
+def test_automatic_reopen_follows_default_without_pinning_unselected_row(environment):
+    run(environment, view(('replay', 'binge')), lambda options, hooks: -2)
+    snapshot = environment[1]._view_positions[('menu',)]
+    assert snapshot.selection_engaged is False
+
+    def restored(options, hooks):
+        assert options[hooks['state'].selected_index] == 'continue'
+        assert hooks['state'].selection_engaged is False
+        return -2
+
+    run(environment, view(('continue', 'previous', 'replay', 'binge')), restored)
+
+
+def test_explicit_selection_of_first_row_survives_reopen_with_new_rows(environment):
+    run(environment, view(('replay', 'binge')), lambda options, hooks: 0)
+    assert environment[1]._view_positions[('menu',)].selection_engaged is True
+
+    def restored(options, hooks):
+        assert options[hooks['state'].selected_index] == 'replay'
+        return -2
+
+    run(environment, view(('continue', 'replay', 'binge')), restored)

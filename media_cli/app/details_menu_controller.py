@@ -179,6 +179,7 @@ def run_details_menu(
         if item is None or not item.selectable:
             raise ValueError("Initial menu selection must identify a selectable item")
         controller.session.position.selected_id = initial_selected_id
+        controller.session.frame(controller.session.current.id, controller.session.generation).selection_intent.engaged = True
     picker = None
     theme = APPLICATION_THEME
     if presentation is not None and not flags.plain_mode:

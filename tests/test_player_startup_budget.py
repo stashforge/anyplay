@@ -89,6 +89,7 @@ def test_partial_player_redraw_clears_countdown_on_ready(monkeypatch):
     monkeypatch.setattr(player_screen, '_player_ui_state', state)
     monkeypatch.setattr(player_screen.os, 'get_terminal_size', lambda fd: SimpleNamespace(columns=80, lines=30))
     monkeypatch.setattr(player_screen.sys, 'stdin', SimpleNamespace(fileno=lambda: 0))
+    state['_cached_geometry'] = player_screen.layout_signature(0)
     frames = []
     monkeypatch.setattr(player_screen, '_safe_stdout_write', frames.append)
     player_screen.update_mpv_props({'_mirror_wait_message': 'Still loading… Press Enter to try the next mirror.'})

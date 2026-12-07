@@ -61,8 +61,19 @@ def padding_for(columns, rows):
 
 def content_size(fd=1):
     size = os.get_terminal_size(fd)
+    # Some terminals briefly report zero cells during resize or initialization.
+    size = os.terminal_size((size.columns or 80, size.lines or 24))
     top, right, bottom, left = padding_for(size.columns, size.lines)
     return os.terminal_size((size.columns - left - right, size.lines - top - bottom))
+
+
+def layout_signature(fd=1):
+    """Include physical size: a capped viewport can move without changing width."""
+    try:
+        size = os.get_terminal_size(fd)
+    except OSError:
+        return None
+    return size.columns, size.lines, padding_for(size.columns, size.lines)
 
 
 def offset_output(text):

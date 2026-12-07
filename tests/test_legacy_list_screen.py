@@ -168,13 +168,13 @@ def test_generic_lowercase_controls_return_after_status_clears():
                    'Title\n\x1b[35m\x1b[0m'):
         idle, _, _ = frame(header=header)
         footer = strip_ansi(idle.lines[-1])
-        for hint in ('enter select', '↑↓ move', 'type filter', 'esc back'):
+        for hint in ('enter select', '↑↓ move', '/ filter', 'esc back'):
             assert hint in footer
         assert 'esc quit' not in footer
-        assert '/ filter' not in footer
+        assert 'type filter' not in footer
 
 
-def test_terminal_generic_footer_and_type_filter_preserve_input(tmp_path):
+def test_terminal_generic_footer_and_slash_filter_preserve_input(tmp_path):
     from test_ui_view_terminal import Terminal
     script = """
 from media_cli.core.terminal import strip_ansi
@@ -193,11 +193,11 @@ result = picker_module.tui_pick(flags, ui, 'SUBMENU', ['one', 'two'], state=stat
 finish(dict(result=result, footer=footers[0], query=state.query))
 """
     with Terminal(tmp_path, script, rows=24) as terminal:
-        terminal.send_after(b'\x1b[24;100H', b'two\r')
+        terminal.send_after(b'\x1b[24;100H', b'/two\r')
         result = terminal.result()
         assert result['result'] == 1
         assert result['query'] == 'two'
-        for hint in ('enter select', '↑↓ move', 'type filter', 'esc back'):
+        for hint in ('enter select', '↑↓ move', '/ filter', 'esc back'):
             assert hint in result['footer']
 
 

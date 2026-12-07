@@ -67,18 +67,21 @@ def test_page_distance_updates_after_resize(tmp_path):
         assert terminal.result() == 6  # Six visible result slots after the fixed chrome and information panel.
 
 
-@pytest.mark.parametrize("confirm", [b"\r", b"\x1b[C"])
-def test_right_arrow_hint_names_both_confirmation_choices(tmp_path, confirm):
+@pytest.mark.parametrize("presses", [1, 2])
+def test_right_arrow_edits_filter_and_enter_selects(tmp_path, presses):
     script = """
-finish(picker_module.tui_pick(
-    flags, ui, 'CONFIRM', ['match title'], initial_query='match',
+from media_cli.ui.picker_state import PickerState
+state = PickerState(query='match')
+picked = picker_module.tui_pick(
+    flags, ui, 'CONFIRM', ['match title'], state=state,
     header='Primary\\nSecondary\\nDetails\\nFooter', return_on_quit=True,
-))
+)
+finish(dict(picked=picked, query=state.query))
 """
     with Terminal(tmp_path, script, rows=12) as terminal:
-        terminal.send_after(b"\x1b[12;100H", b"\x1b[C")
-        terminal.send_after(b"Press Right Arrow again or Enter to select.", confirm)
-        assert terminal.result() == 0
+        terminal.send_after(b"\x1b[12;100H", b"\x1b[C" * presses + b"\r")
+        assert terminal.result() == {"picked": 0, "query": "match"}
+        assert b"Press Right Arrow again" not in terminal.output
 
 
 @pytest.mark.parametrize("key", [b"\x12", b"\x1b[15~", b"\x1br"])

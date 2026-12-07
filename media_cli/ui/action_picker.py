@@ -42,7 +42,8 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
     rows.scroll_start = saved.scroll if saved else 0
     marked = set(saved.marked_indices) if saved else set()
     rows.cursor = min(len(rows.query), saved.query_cursor) if saved and saved.query_cursor is not None else len(rows.query)
-    rows.filtering = bool(rows.query)
+    rows.filtering = bool(rows.query) or bool(saved and saved.filtering)
+    rows.selection_intent.engaged = bool(saved and saved.selection_engaged) or bool(rows.query)
     def visible():
         filter_fn = hooks.get("filter_fn")
         indices = filter_fn(rows.query, options) if filter_fn else list(range(len(options)))
@@ -76,7 +77,7 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
         if available and rows.selected not in available:
             rows.selected = available[0]
         auto = hooks.get("auto_select_single_when_done")
-        if auto and not rows.query and len(available) == 1 and (auto() if callable(auto) else auto):
+        if auto and not rows.query and not rows.selection_intent.engaged and len(available) == 1 and (auto() if callable(auto) else auto):
             raise _AutomaticSelection(available[0])
         index = rows.selected if rows.selected in available else -1
         # Keep shared-session focus and cover ownership in the existing adapter.
@@ -140,6 +141,7 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
                                      placeholder=hooks.get("filter_placeholder") or presentation.get("placeholder", "Filter actions…"), empty=presentation.get("empty", "No matching actions"),
                                      shortcuts=shortcuts, theme=theme)
     def key(key):
+        rows.selection_intent.observe(key, editing=rows.filtering)
         if key in ("CTRL_C", "EOF", ""):
             return -5
         if hooks.get("input_pending_fn") and hooks["input_pending_fn"]():
@@ -222,6 +224,8 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
     finally:
         if saved is not None:
             saved.selected_index = rows.selected
+            saved.selection_engaged = rows.selection_intent.engaged
+            saved.filtering = rows.filtering
             saved.query = rows.query
             saved.query_cursor = rows.cursor
             saved.scroll = rows.scroll_start

@@ -278,13 +278,13 @@ def application():
 finish(application())
 """
     with Terminal(tmp_path, script) as terminal:
-        terminal.send_after(b"SOURCE FOOTER", b"be")
+        terminal.send_after(b"SOURCE FOOTER", b"/be")
         terminal.until(b"1/2")
         os.write(terminal.master, b"\r")
         terminal.until(b"Preparing screen")
         terminal.cursor = len(terminal.output)
         os.write(terminal.master, b"\x1b")
-        restored = terminal.until(b"SOURCE FOOTER")
+        restored = terminal.until(b"/be")
         from media_cli.core.terminal import strip_ansi
         assert "/be" in strip_ansi(restored.decode(errors="replace"))
         assert b"2/2" not in restored

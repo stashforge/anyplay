@@ -16,6 +16,9 @@ class FilterField:
     aliases: tuple[str, ...] = ()
 
 
+TEXT_FIELDS = (FilterField('title', aliases=('name',)),)
+
+
 _COMPARE = {'=': operator.eq, '>': operator.gt, '>=': operator.ge,
             '<': operator.lt, '<=': operator.le}
 
@@ -54,7 +57,7 @@ class FilterPlan:
         if self.error or (self.text and fuzzy_match(self.text, text) is None):
             return False
         for field, op, expected in self.clauses:
-            actual = values.get(field.name)
+            actual = values.get(field.name, text if field.name == 'title' else None)
             if actual is None or actual == '' or actual == ():
                 return False
             choices = actual if isinstance(actual, (tuple, list)) else (actual,)

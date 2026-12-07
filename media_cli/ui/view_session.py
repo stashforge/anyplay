@@ -28,6 +28,7 @@ from .loading_model import (
 )
 from .message_choices import MessageInput, normalize_messages
 from .picker_state import PickerState
+from .selection_intent import SelectionIntent
 from .view_model import ImageSpec, ViewItem, ViewSpec, ViewState, selectable_items, visible_items
 
 _LOG = logging.getLogger(__name__)
@@ -314,6 +315,7 @@ class _Frame:
     position: ViewPosition = field(default_factory=ViewPosition)
     auto_entered: bool = False
     picker_state: PickerState | None = field(default=None, repr=False)
+    selection_intent: SelectionIntent = field(default_factory=SelectionIntent, repr=False)
 
 
 @dataclass(frozen=True)
@@ -459,8 +461,21 @@ class ViewSession:
 
     def _reconcile(self, frame: _Frame, previous_items: Sequence[ViewItem] = ()) -> None:
         frame.position.validate()
+        if frame.position.query:
+            frame.selection_intent.engaged = True
         visible = selectable_items(visible_items(frame.view, frame.position.query))
         valid = {item.id for item in visible}
+        if previous_items and not frame.selection_intent.engaged:
+            previous_selectable = selectable_items(previous_items)
+            if previous_selectable and frame.position.selected_id != previous_selectable[0].id:
+                frame.selection_intent.engaged = True
+        if previous_items:
+            old_index = next((i for i, item in enumerate(previous_items) if item.id == frame.position.selected_id), 0)
+            frame.position.selected_id = frame.selection_intent.choose(
+                [item.id for item in visible],
+                frame.position.selected_id,
+                old_index,
+            )
         if frame.position.selected_id not in valid:
             old_index = next((i for i, item in enumerate(previous_items) if item.id == frame.position.selected_id), 0)
             frame.position.selected_id = visible[min(old_index, len(visible) - 1)].id if visible else None
@@ -570,6 +585,7 @@ class ViewSession:
                 return False
             self._stack[-2].position.validate()
             self._stack.pop()
+            self._stack[-1].selection_intent.engaged = True
             self.navigation = None
             self._stack[-1].auto_entered = True
             self._reconcile(self._stack[-1])
@@ -596,6 +612,7 @@ class ViewSession:
                     frame.generation = next(self._generations)
                     frame.auto_entered = False
                     frame.position = ViewPosition(active_tab_id=command.view.active_tab_id)
+                    frame.selection_intent = SelectionIntent()
                 frame.view = replace(command.view, revision=frame.view.revision + 1)
                 if self.navigation is not None and (
                     self.navigation.view_id != self.current.id or self.navigation.generation != self.generation
@@ -696,6 +713,10 @@ class ViewSession:
                 event.kind == "focus" and event.item_id != self.position.selected_id
             ):
                 self.cancel_navigation()
+        if event.kind in {"select", "query", "tab", "action"} or (
+            event.kind == "focus" and event.item_id != self.position.selected_id
+        ):
+            self._stack[-1].selection_intent.engaged = True
         if marked is not None:
             self.position.marked_ids = marked
         elif event.kind in {"select", "focus"}:
@@ -710,6 +731,9 @@ class ViewSession:
             self._stack[-1].auto_entered = False
         elif event.kind == "query":
             self._stack[-1].auto_entered = False
+            # Submitting a new search starts a fresh default-selection phase;
+            # editing a list filter does not dispatch a query submission.
+            self._stack[-1].selection_intent = SelectionIntent()
         if event.kind == "back" and self.depth > 1:
             return self.apply(PopView())
         result = self.handle_event(event)
@@ -746,6 +770,7 @@ class ViewSession:
         if (
             self.input_blocked
             or frame.auto_entered
+            or frame.selection_intent.engaged
             or frame.view.state != "ready"
             or not frame.view.selection_policy.auto_single
         ):

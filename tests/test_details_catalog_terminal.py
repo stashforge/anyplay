@@ -1,5 +1,6 @@
 import os
 import time
+import pytest
 
 from test_ui_view_terminal import Terminal
 
@@ -114,4 +115,37 @@ def test_explicit_refresh_survives_history_style_runtime_field_stripping(tmp_pat
         terminal.send_after(b'Catalog ready',b'\x12')
         terminal.send_after(b'Refreshed catalog',b'/Play\r')
         assert terminal.result() == {'state':'PLAY','episode':'1','total':3}
+        assert calls.read_text() == '1'
+
+
+@pytest.mark.parametrize('navigate,expected', [(False, 'CONTINUE'), (True, 'REPLAY')])
+def test_catalog_completion_reopen_preserves_choice_only_after_navigation(tmp_path, navigate, expected):
+    calls, gate = tmp_path/'calls', tmp_path/'release'
+    code = script(gate, calls).replace(
+        "name='Pending title',description=", "name='Pending title',episodeCount=30,availableEpisodes={'sub':23},_local_progress=7,description=",
+    ).replace("current_ep='1'", "current_ep='7'").replace(
+        "app_core.get_local_progress=lambda *a:0", "app_core.get_local_progress=lambda *a:7",
+    ).replace("app_core.get_resume_time=lambda *a:0", "app_core.get_resume_time=lambda *a:90").replace(
+        "_episode_ids=['1','2']", "_episode_ids=[str(i) for i in range(1,24)]",
+    ).replace("return ['1','2']", "return [str(i) for i in range(1,24)]").replace(
+        'for _ in range(5):',
+        "from media_cli.app import playback_menu\n"
+        "original_menu=playback_menu.run_details_menu\n"
+        "def observe(*a,**kw):\n"
+        "    result=original_menu(*a,**kw)\n"
+        "    if result.kind=='selected' and result.action_id!='CATALOG_READY':\n"
+        "        terminal_marker('ACTION-'+result.action_id)\n"
+        "    return result\n"
+        "playback_menu.run_details_menu=observe\nfor _ in range(5):",
+    )
+    with Terminal(tmp_path, code) as terminal:
+        terminal.until(b'Loading SUB episodes')
+        if navigate:
+            os.write(terminal.master, b'\x1b[H')
+            # Observe another frame before releasing provider data.
+            terminal.until(b'\x1b[35;100H')
+        gate.touch()
+        terminal.send_after(b'Catalog ready', b'\r')
+        terminal.until(('ACTION-'+expected).encode())
+        assert terminal.result()['state'] == 'PLAY'
         assert calls.read_text() == '1'

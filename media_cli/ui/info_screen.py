@@ -13,8 +13,9 @@ Press any key to return; arrow keys scroll when the content overflows.
 
 from __future__ import annotations
 
-from .viewport import content_size as _content_size, positioned_lines
+from .viewport import content_size as _content_size, positioned_lines, layout_signature
 import re
+import select
 import sys
 from copy import deepcopy
 from typing import TYPE_CHECKING
@@ -57,6 +58,10 @@ def _read_key(fd: int) -> str:
     if key == 'TERMINAL_REPORT':
         return key
     return key if key in {'UP', 'DOWN', 'ESC', 'ENTER', 'CTRL_O'} else 'OTHER'
+
+
+def _input_ready(fd: int) -> bool:
+    return bool(select.select([fd], [], [], 0.1)[0])
 
 
 
@@ -260,6 +265,7 @@ def _show_info_screen(
 
     first_frame_pending = True
     can_scroll = False
+    last_geometry = None
     try:
         scroll = 0
 
@@ -281,30 +287,35 @@ def _show_info_screen(
 
         def _render(scroll_offset: int = 0) -> int:
             try:
-                w, h = _content_size(sys.stdin.fileno())
+                w, h = _content_size(tty_fd)
             except Exception:
                 w, h = 80, 24
 
-            nonlocal poster_raw, first_frame_pending, can_scroll
+            nonlocal poster_raw, first_frame_pending, can_scroll, last_geometry
             # Refresh poster in case it just finished downloading
             if poster_manager and not poster_raw:
                 poster_raw = poster_manager.get(show) or ""
 
-            native = poster_raw if _poster_uses_native_protocol(poster_raw) else ""
-            p_lines = _poster_symbol_lines(poster_raw, POSTER_HEIGHT, w)
+            geometry = layout_signature(tty_fd)
+            resized = geometry != last_geometry
+            last_geometry = geometry
+            visible_poster = poster_raw if h >= 24 and w >= 40 else ""
+            native = visible_poster if _poster_uses_native_protocol(visible_poster) else ""
+            p_lines = _poster_symbol_lines(visible_poster, POSTER_HEIGHT, w)
             content = _build_content(show, w)
 
-            out: list[str] = []
+            from .screen_chrome import detail_header, shortcut_footer, place_footer
+            out = detail_header("Info", show, w) + [""]
 
             # poster rows
-            if poster_raw:
+            if visible_poster:
                 for row in range(POSTER_HEIGHT):
                     pl = p_lines[row] if row < len(p_lines) else ""
                     out.append(f"\033[2K{pl}")
                 out.append("\033[2K") # Fixed gap below poster so scrolled text doesn't hit the image
 
             # scrollable content
-            visible_h = (h - POSTER_HEIGHT - 3) if poster_raw else (h - 2)
+            visible_h = max(1, h - len(out) - 2)
             total_lines = len(content)
             max_scroll  = max(0, total_lines - visible_h)
             clamped     = max(0, min(scroll_offset, max_scroll))
@@ -317,21 +328,17 @@ def _show_info_screen(
             # footer hint
             scroll_hint = f"  {clamped + 1}-{min(clamped + visible_h, total_lines)}/{total_lines}" \
                           if total_lines > visible_h else ""
-            footer = _fit(
-                f"{HINT}{'↑↓ scroll · any other key closes' if can_scroll else 'Any key closes'}{scroll_hint}{RESET}",
-                w,
-            )
-            # pad remaining rows
-            used = len(out)
-            for _ in range(h - 1 - used):
-                out.append("\033[2K")
-            out.append(f"\033[2K{footer}")
+            shortcuts = [("↑↓", "scroll"), ("Esc", "back")] if can_scroll else [("Esc", "back")]
+            footer = shortcut_footer(w, shortcuts)
+            if scroll_hint:
+                footer[1] = _fit(footer[1] + HINT + scroll_hint + RESET, w)
+            out = ["\033[2K" + line for line in place_footer(out, h, footer)]
 
             clear_sig = terminal_images.replace_for_frame(has_image=bool(native))
-            overlay   = f"\033[1;1H{native}" if native else ""
+            overlay   = f"\033[4;1H{native}" if native else ""
             from .terminal_output import write_terminal
             write_terminal(
-                clear_sig + ("\033[2J" if first_frame_pending else "")
+                clear_sig + ("\033[2J" if first_frame_pending or resized else "")
                 + "\033[H" + positioned_lines(out)
                 + overlay + "\033[?25l"
             )
@@ -342,16 +349,17 @@ def _show_info_screen(
         scroll = _render(scroll)
 
         while True:
-            # A freshly fetched Info cover may finish after the first frame.
+            redraw = layout_signature(tty_fd) != last_geometry
+            # Cover completion and resize must repaint even while paused on Info.
             if poster_manager is not None and not poster_raw:
                 ready = poster_manager.get(show)
                 if ready:
                     poster_raw = ready
-                    scroll = _render(scroll)
-                elif show.get('_poster_status') == 'loading':
-                    import select
-                    if not select.select([tty_fd], [], [], 0.1)[0]:
-                        continue
+                    redraw = True
+            if redraw:
+                scroll = _render(scroll)
+            if not _input_ready(tty_fd):
+                continue
             key = _read_key(tty_fd)
             if key == "TERMINAL_REPORT":
                 continue

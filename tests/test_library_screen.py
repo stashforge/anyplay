@@ -124,7 +124,7 @@ def test_library_escape_filter_then_back_and_no_stale_info(monkeypatch):
     def run(render, key):
         render(80, 30, 0)
         key("/")
-        assert "Filter downloaded titles…" in strip_ansi(render(80, 30, 0).lines[-1])
+        assert "title:" in strip_ansi(render(80, 30, 0).lines[-1])
         for char in "zzzz":
             key(char)
         frame = render(80, 30, 0)
