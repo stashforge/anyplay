@@ -27,7 +27,7 @@ def test_provider_authority_is_shared_by_info_header_and_years():
     assert strip_ansi(anime_status_label(show)) == 'AIRING'
     assert show_years(show) == buildYearStr(show) == '2026 -'
     info = strip_ansi('\n'.join(_build_content(show, 100)))
-    assert 'Airing' in info
+    assert 'AIRING' in info
     assert 'Finished' not in info
 
 
@@ -178,9 +178,9 @@ def test_search_history_details_episodes_and_downloads_share_prepared_metadata(m
         for expected in (f'Watched {progress}/12', '⋆ 8.3', '6 Jul - 21 Sep 2021', '24m/ep', ttype.upper()):
             assert expected in texts[0]
         assert row == before
-        library = strip_ansi(library_info.library_info_lines(row, ttype, 200)[2])
-        assert library == strip_ansi(library_info.library_info_lines(row, ttype, 200, local_only=False)[2])
-        for expected in (f'{progress}/12', '⋆ 8.3', '6 Jul - 21 Sep 2021', '24m'):
+        library = strip_ansi(' '.join(library_info.library_info_lines(row, ttype, 200)[2:4]))
+        assert library == strip_ansi(' '.join(library_info.library_info_lines(row, ttype, 200, local_only=False)[2:4]))
+        for expected in (f'{progress}/12', '⋆ 8.3', '6 Jul 2021', '24m'):
             assert expected in library
 
 

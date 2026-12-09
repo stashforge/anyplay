@@ -41,8 +41,10 @@ def test_search_and_download_info_keep_genres_fourth_and_context_fifth():
     for context in ('AniPM', 'AniPM · 2 downloaded'):
         lines = list(map(strip_ansi, library_info_lines(show, 'sub', 80, context=context)))
         assert len(lines) == 5
-        assert lines[3] == 'Comedy'
-        assert lines[4] == context.replace(" · ", "  ")
+        assert lines[3] == ('Downloaded 2 · Comedy' if 'downloaded' in context else 'Comedy')
+        assert lines[4] == 'AniPM'
+        if 'downloaded' in context:
+            assert 'Downloaded 2' in lines[3]
 
 
 def test_missing_cover_keeps_info_position_stable(monkeypatch):
@@ -148,16 +150,17 @@ def test_library_info_has_fixed_slots_and_theme_colors():
     show = {"_id": "test", "name": "Example", "genres": ["Action", "Fantasy"], "status": "AIRING", "type": "ONA", "_local_progress": 1}
     lines = library_info_lines(show, "sub", 90)
     plain = list(map(strip_ansi, lines))
-    assert len(lines) == 4
+    assert len(lines) == 5
     assert plain[0] == "Example"
     assert plain[1] == "No alternative title"
     assert "AIRING" in plain[2]
-    assert plain[3] == "Action • Fantasy"
-    assert lines[0].startswith("\033[38;5;253m")
-    assert lines[1].startswith("\033[38;5;240m")
-    assert "\033[38;5;117mAIRING" in lines[2]
+    assert plain[3] == "Action · Fantasy"
+    from media_cli.ui.cover_summary import summary_title_prefix
+    assert lines[0].startswith(summary_title_prefix())
+    assert "\033[38;2;135;135;135m" in lines[1]
+    assert "\033[38;2;132;199;231mAIRING" in lines[2]
     show["englishName"] = "Another title"
-    assert strip_ansi(library_info_lines(show, "sub", 90)[1]) == "Another title"
+    assert strip_ansi(library_info_lines(show, "sub", 90)[0]) == "Another title"
 
 
 def test_cursor_rehidden_and_parked_after_native_cover(monkeypatch):
@@ -206,11 +209,11 @@ def test_information_values_inherit_terminal_foreground_and_roles():
     from media_cli.state.theme import MINT_SCREEN_THEME
     show = {"_id": "roles", "name": "Example", "status": "FINISHED", "type": "TV", "genres": ["Action", "Fantasy"], "_local_progress": 2}
     lines = library_info_lines(show, "sub", 100)
-    assert "\033[38;5;114mFINISHED" in lines[2]
-    assert "\033[38;5;240m • " in lines[2]
+    assert "\033[38;2;200;200;200mFINISHED" in lines[2]
+    assert "\033[38;2;135;135;135m · " in lines[2]
     assert MINT_SCREEN_THEME.resolve_style("library.value").foreground is None
     assert MINT_SCREEN_THEME.resolve_style("library.genre").foreground is None
-    assert "\033[38;5;240m • " in lines[3]
+    assert "\033[38;2;135;135;135m · " in lines[3]
     assert "\033[38;5;245mAction" not in lines[3]
 
 

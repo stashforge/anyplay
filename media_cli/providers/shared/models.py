@@ -61,14 +61,16 @@ def normalize_title(
         if key not in _TITLE_SCHEMA_KEYS
     }
 
+    from ...domain.titles import named_title_fields
+    names = named_title_fields(title)
     res = build_title(
         provider=provider_id,
         provider_name=provider_name,
         provider_id=source_id,
         name=title.get("name") or "",
-        english_name=title.get("englishName") or title.get("english_name") or "",
-        romaji_name=title.get("romajiName") or title.get("romaji_name") or title.get("romaji") or "",
-        native_name=title.get("nativeName") or title.get("native_name") or "",
+        english_name=names.get("englishName", ""),
+        romaji_name=names.get("romajiName") or title.get("romaji") or "",
+        native_name=names.get("nativeName", ""),
         alt_names=title.get("altNames") or [],
         thumbnail=title.get("thumbnail") or "",
         banner=title.get("banner") or "",

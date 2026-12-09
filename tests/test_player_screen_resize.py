@@ -122,9 +122,125 @@ def test_loading_to_playing_uses_same_chrome_and_cover_position(player_frame):
     props = f.state["mpv_props"]
     f.state["mpv_props"] = None
     screen.render(f.poster)
-    assert '\033[4;1HNATIVE-COVER' in f.frames[-1]
+    assert '\033[3;1HNATIVE-COVER' in f.frames[-1]
     assert 'Anyplay' in f.frames[-1]
     assert 'cancel' in body(f.frames[-1])[-1]
     screen.update_mpv_props(props)
-    assert '\033[4;1HNATIVE-COVER' in f.frames[-1]
+    assert '\033[3;1HNATIVE-COVER' in f.frames[-1]
     assert 'Anyplay' in f.frames[-1]
+
+
+def test_wide_player_places_summary_beside_cover_and_description_below(player_frame):
+    f = player_frame
+    screen.render(f.poster)
+    rows = body(f.frames[-1])
+    title_row = next(i for i, line in enumerate(rows) if 'Example anime' in line)
+    description_row = next(i for i, line in enumerate(rows) if 'Description' in line)
+    assert title_row == 2
+    assert rows[title_row].startswith(' ' * 14)
+    playing_row = next(i for i, line in enumerate(rows) if 'Currently' in line)
+    assert playing_row >= 10
+    assert not rows[playing_row].startswith(' ' * 14)
+    assert description_row >= 11
+    assert not rows[description_row].startswith(' ' * 14)
+    screen.update_mpv_props({'playback-time': 31, 'duration': 90, 'pause': True})
+    update = f.frames[-1]
+    assert ';1H\033[2K' in update
+    assert f'\033[{f.state["_row_state"]};1H' in update
+    assert f.state['_row_state'] > 10
+    assert '00:31' in update
+
+
+def test_narrow_cover_stacks_and_resize_restores_side_column(player_frame):
+    f = player_frame
+    for width, expected_column in [(60, 0), (100, 14), (60, 0)]:
+        f.size[0] = os.terminal_size((width, 42))
+        screen.render(f.poster)
+        assert f.state['_summary_column'] == 0
+        rows = body(f.frames[-1])
+        title_row = next(i for i, line in enumerate(rows) if 'Example anime' in line)
+        assert (title_row >= 11) is (expected_column == 0)
+
+
+def test_loading_summary_uses_side_column_and_logs_stay_below_cover(player_frame):
+    f = player_frame
+    f.state['mpv_props'] = None
+    f.state['status_lines'] = ['FIRST LOG', 'LATEST LOG']
+    screen.render(f.poster)
+    rows = body(f.frames[-1])
+    assert 'Example anime' in rows[2]
+    assert next(i for i, line in enumerate(rows) if 'FIRST LOG' in line) >= 11
+    assert 'cancel' in rows[-1]
+
+
+@pytest.mark.parametrize('width,height', [(40, 14), (50, 18), (70, 20)])
+def test_expanded_metadata_keeps_progress_visible_in_short_windows(player_frame, width, height):
+    f = player_frame
+    f.size[0] = os.terminal_size((width, height))
+    f.state.pop('content_metadata', None)
+    f.state['show'].update(status='AIRING',type='ONA',episodeCount=30,
+        availableEpisodes={'sub':23},durationMinutes=20,score=6.5,studios=['CG Year'])
+    screen.render(f.poster)
+    text = '\n'.join(body(f.frames[-1]))
+    assert 'Paused' in text and '00:30 / 01:30' in text
+    assert 'Q Quit' in text
+
+
+def test_combined_playback_identity_survives_partial_updates(player_frame):
+    f = player_frame
+    f.state['content_stream'] = ''
+    f.state['current_ep_label'] = '16'
+    screen.render(f.poster)
+    assert 'Paused · Episode 16' in strip_ansi(f.frames[-1])
+    screen.update_mpv_props({'playback-time':31, 'duration':90, 'pause':False})
+    text = strip_ansi(f.frames[-1])
+    assert 'Playing · Episode 16' in text
+    assert 'Example anime' not in text
+
+
+def test_combined_playback_wraps_without_losing_episode():
+    from media_cli.core.terminal import display_width
+    lines = screen._playback_lines({'current_ep':'16'}, {'pause':True}, 20)
+    assert len(lines) > 1
+    assert 'Episode 16' in ' '.join(lines)
+    assert all(display_width(line) <= 16 for line in lines)
+
+
+def test_playback_state_is_colored_without_coloring_episode():
+    from media_cli.ui.cover_summary import full_air_dates
+    line = screen._paint_playback_line('Paused · Episode 16')
+    assert line.startswith(screen._style('player.status') + 'Paused' + screen.RESET)
+    assert strip_ansi(line) == 'Paused · Episode 16'
+    assert full_air_dates({'airedStart':{'year':2026,'month':4,'date':7}}) == '2026-04-07'
+
+
+@pytest.mark.parametrize('playing', [True, False])
+def test_player_cover_is_english_first_independent_of_row_preference(player_frame, monkeypatch, playing):
+    from media_cli.domain import titles
+    monkeypatch.setattr(titles, '_cached_title_lang', 'romaji')
+    f = player_frame
+    f.state.update(content_title=None, content_secondary=None, content_metadata=None)
+    f.state['show'].update(englishName='English cover title', romajiName='Romaji cover title')
+    if not playing:
+        f.state['mpv_props'] = None
+    screen.render(f.poster)
+    text = strip_ansi(f.frames[-1])
+    assert text.index('English cover title') < text.index('Romaji cover title')
+
+
+@pytest.mark.parametrize('playing',[True,False])
+def test_cover_title_color_and_missing_alternate_match_other_summaries(player_frame,playing):
+    from media_cli.ui.cover_summary import summary_title_prefix
+    from media_cli.ui.info_screen import _build_content
+    f = player_frame
+    show = {'name':'Only title','description':'Synopsis'}
+    f.state.update(show=show,content_title=None,content_secondary=None,content_metadata=None)
+    if not playing:
+        f.state['mpv_props'] = None
+    screen.render(f.poster)
+    frame = f.frames[-1]
+    assert summary_title_prefix() + 'Only title' in frame
+    assert 'No alternative title' in strip_ansi(frame)
+    info = _build_content(show,100)
+    assert info[0].startswith(summary_title_prefix())
+    assert strip_ansi(info[1]) == 'No alternative title'

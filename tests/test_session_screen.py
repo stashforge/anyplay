@@ -163,7 +163,7 @@ finish(run_view_session(flags, ui, session, poster_manager=manager))
     from media_cli.core.terminal import strip_ansi
     with Terminal(tmp_path, script) as terminal:
         terminal.until('History · Details'.encode())
-        terminal.send_after('Action • Fantasy'.encode(), b'/Play')
+        terminal.send_after('Action · Fantasy'.encode(), b'/Play')
         terminal.until(b'Play\x1b[7m \x1b[27m')
         # Match colors decorate text without replacing the actual action label.
         assert b'\x1b[38;5;114mP' in terminal.output

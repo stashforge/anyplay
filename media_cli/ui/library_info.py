@@ -1,11 +1,8 @@
 """Five fixed library information slots, independent of legacy header fallbacks."""
-from ..core.terminal import sanitize_terminal_text, truncate_display, display_width
-from ..domain.metadata import prepare_show_display_state, genre_text
+from ..core.terminal import display_width, sanitize_terminal_text
 from ..domain.episode_dates import with_latest_episode_date
-from ..domain.titles import get_display_titles, get_show_display_title
+from ..domain.metadata import genre_text, prepare_show_display_state
 from ..state.theme import MINT_SCREEN_THEME
-from .screen_chrome import RESET, role_prefix
-from .metadata_styles import metadata_content
 from .styled_text import StyledText, TextRun, render_styled_text
 
 
@@ -47,19 +44,13 @@ def library_info_lines(show, ttype, width, *, theme=MINT_SCREEN_THEME, local_onl
         prepared = dict(show, _local_progress=get_local_progress(show, ttype))
         return list(information(prepared, width, theme))
     prepare_show_display_state(show, ttype, prefer_watched_episodes=local_only)
-    title = get_show_display_title(show)
-    alternative = get_display_titles(show, title) or "No alternative title"
-    from .responsive_metadata import header_metadata
-    from .styled_text import resolve_responsive_text
-    content = resolve_responsive_text(header_metadata(show, ttype, local_only=local_only), max(1, width - 1))
-    metadata = render_styled_text(metadata_content((run.text, run.role) for run in content.runs), width=width, theme=theme)
-    genres = genre_text(show)
+    from ..domain.titles import get_summary_titles
+    from .compact_header import render_summary, summary_metadata
+    title, alternative = get_summary_titles(show)
     from .responsive_metadata import with_production_context
     context = with_production_context(with_latest_episode_date(context, show, ttype), show)
-    def line(value, role):
-        return role_prefix(theme, role) + truncate_display(sanitize_terminal_text(value), max(1, width - 1)) + RESET
-    return list(finish_info_panel((line(title, 'primary'), line(alternative, 'muted' if alternative == 'No alternative title' else 'secondary'),
-                                  metadata), genres, context, width, theme=theme))
+    return list(render_summary(title, alternative, summary_metadata(show, ttype, local_only=local_only),
+                               genre_text(show), context, width, theme=theme))
 
 
 def _context_fields(context):

@@ -18,7 +18,7 @@ def test_intentional_player_logs_keep_last_eight_lines_and_colors(monkeypatch):
     assert all(line.startswith('\033[92m') for line in state['status_lines'])
 
 
-def test_loading_frame_shows_progress_history_below_cancel_hint(monkeypatch):
+def test_loading_frame_keeps_progress_history_above_fixed_cancel_footer(monkeypatch):
     monkeypatch.setattr(player_screen,'_player_ui_state',dict(player_screen._player_ui_state))
     monkeypatch.setattr(FLAGS,'plain_mode',False)
     monkeypatch.setattr(player_screen,'sys',SimpleNamespace(stdin=SimpleNamespace(isatty=lambda:True,fileno=lambda:0)))
@@ -32,10 +32,10 @@ def test_loading_frame_shows_progress_history_below_cancel_hint(monkeypatch):
     player_screen.render()
     frame=frames[-1]
     text=strip_ansi(frame)
-    assert text.index('cancel') < text.index('Found servers') < text.index('Resolved stream')
+    assert text.index('Found servers') < text.index('Resolved stream') < text.index('cancel')
     assert '\033[94mFound servers\033[0m' in frame
     assert '\033[92mResolved stream\033[0m' in frame
-    assert '\033[40;1H' not in frame
+    assert '\033[40;1H' in frame  # shared footer uses the final viewport row
 
 
 @pytest.mark.parametrize('label,total,ids,labels,expected', [
@@ -57,6 +57,7 @@ def test_player_metadata_separates_named_entry_from_numeric_position(monkeypatch
     player_screen._player_ui_state.update(current_ep_label=label, mpv_props={'playback-time': 7, 'duration': 90})
     player_screen.render()
     text = strip_ansi(frames[-1])
-    assert expected in text
+    # Title facts contain the total; the current named entry belongs in playback.
+    assert f'/{total} episodes available' in text or f'{total} episodes' in text
     assert 'EP MOVIE/1' not in text
-    assert 'Currently Playing' in text and label in text
+    assert 'Currently' in text and label in text

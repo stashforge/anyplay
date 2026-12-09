@@ -16,8 +16,10 @@ def _merge_anilist_into_provider(provider_show, anilist_show):
     """
     # Essential tracking fields
     provider_show["_allanime_name"] = provider_show.get("name")
-    provider_show["_display_name"] = anilist_show.get("name") or provider_show.get("name")
-    provider_show["_display_english_name"] = anilist_show.get("englishName") or provider_show.get("englishName")
+    # Tracker normalizers identify languages explicitly; never relabel generic name.
+    for field, alias in (("romajiName", "_display_name"), ("englishName", "_display_english_name")):
+        if anilist_show.get(field):
+            provider_show[alias] = anilist_show[field]
     for field in ("_anilist_list", "_anilist_progress", "_anilist_score"):
         if field in anilist_show:
             provider_show[field] = anilist_show[field]
@@ -48,6 +50,15 @@ def _merge_anilist_into_provider(provider_show, anilist_show):
         al_val = anilist_show.get(field)
         if (not provider_val or provider_val == "Unknown" or provider_val == []) and al_val:
             provider_show[field] = al_val
+
+    # Keep provider date components, filling missing precision from the matched title.
+    from ..domain.metadata import merge_date_precision
+    for field in ('airedStart', 'airedEnd'):
+        if anilist_show.get(field):
+            provider_show[field] = merge_date_precision(provider_show.get(field), anilist_show[field])
+    for field in ('romajiName', 'englishName', 'nativeName'):
+        if not provider_show.get(field) and anilist_show.get(field):
+            provider_show[field] = anilist_show[field]
 
     if isinstance(provider_show.get('season'), dict) and isinstance(anilist_show.get('season'), dict):
         for key, value in anilist_show['season'].items():
@@ -199,6 +210,7 @@ def enrich_provider_results_background(unmatched_shows, token="", on_updated_cal
 
         by_al = {str(m["_id"]): m for m in exact_matches if m.get("_id")}
         by_mal = {str(m["malId"]): m for m in exact_matches if m.get("malId")}
+        mal_titles = {str(m["malId"]): m for m in mal_matches if m.get("malId")}
 
         to_save = []
         updated = False
@@ -214,6 +226,11 @@ def enrich_provider_results_background(unmatched_shows, token="", on_updated_cal
                 s["_match_source"] = "id"
                 to_save.append((s, matched))
                 _merge_anilist_into_provider(s, matched)
+                # Reuse the parallel MAL response for names absent from AniList.
+                fallback = mal_titles.get(str(s.get('malId') or mal_id)) or {}
+                for field in ('englishName', 'romajiName', 'nativeName'):
+                    if not s.get(field) and fallback.get(field):
+                        s[field] = fallback[field]
                 updated = True
             elif not matched and include_relations and mal_id:
                 fallback = next((row for row in mal_matches if str(row.get('malId')) == mal_id), None)

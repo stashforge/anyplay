@@ -19,8 +19,8 @@ def build_show_detail_lines(
     """Read prepared values only; enrichment/progress preparation stays with callers."""
     title = sanitize_terminal_text(primary if primary is not None else get_show_display_title(show))
     secondary = get_display_titles(show, title)
-    from ..ui.responsive_metadata import header_metadata
-    metadata = header_metadata(show, ttype, local_only=local_only)
+    from ..ui.compact_header import summary_metadata
+    metadata = summary_metadata(show, ttype, local_only=local_only)
     return DetailLines(
         Content(title),
         Content(sanitize_terminal_text(secondary) or "No alternative title"),

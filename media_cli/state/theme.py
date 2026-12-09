@@ -50,7 +50,7 @@ MINT_SCREEN_THEME = replace(
     counter=TextStyle(114),
     prompt=TextStyle(114), query=TextStyle(253),
     query_cursor=TextStyle(0, background=114),
-    row_normal=TextStyle(), row_selected=TextStyle(), row_match=TextStyle(114),
+    row_normal=TextStyle((216, 216, 216)), row_selected=TextStyle((216, 216, 216)), row_match=TextStyle(114),
     tab_active=TextStyle(114), tab_inactive=TextStyle(240),
     extensions=tuple((role, TextStyle() if role == "episode.label" else style)
                      for role, style in APPLICATION_THEME.extensions) + (

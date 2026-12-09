@@ -149,12 +149,12 @@ def get_display_titles(show, main_title):
 
     preferred = show.get("preferredAltName")
     alternate = preferred.strip() if isinstance(preferred, str) and preferred.strip().lower() != main_clean else ""
-    if not alternate and english and romaji and english.lower() != romaji.lower():
+    if english and romaji and english.casefold() != romaji.casefold():
         if main_clean == english.lower():
             alternate = romaji
         elif main_clean == romaji.lower():
             alternate = english
-        else:
+        elif not alternate:
             alternate = english
 
     if not alternate and show.get("altNames"):
@@ -251,3 +251,43 @@ def get_show_display_title(show, fallback="Unknown", sync_enabled=None, title_la
         title = show.get("_allanime_name") or show.get("name") or romaji or english or fallback
 
     return sanitize_terminal_text(title)
+
+
+def named_title_fields(show):
+    """Read only language-labelled names; generic names/synonyms carry no language."""
+    show = show or {}
+    aliases = {
+        'englishName': ('_display_english_name', 'englishName', 'english_name', 'title_english'),
+        'romajiName': ('_display_name', 'romajiName', 'romaji_name', 'title_romaji'),
+        'nativeName': ('nativeName', 'native_name', 'title_japanese'),
+    }
+    result = {}
+    for field, keys in aliases.items():
+        for key in keys:
+            value = show.get(key)
+            if isinstance(value, str):
+                value = sanitize_terminal_text(value).strip()
+                if value and value.casefold() not in {'unknown', 'n/a', 'none', '-'}:
+                    result[field] = value
+                    break
+    return result
+
+
+def get_summary_titles(show):
+    """Explicit English first, then romanized name, without guessing synonym language."""
+    show = show or {}
+    if show.get('_torrent') or show.get('_provider') == 'torrent':
+        title = get_show_display_title(show)
+        return title, get_display_titles(show, title)
+    names = named_title_fields(show)
+    primary = names.get('englishName') or names.get('romajiName')
+    if not primary:
+        primary = sanitize_terminal_text(show.get('name') or 'Unknown').strip()
+    candidates = (names.get('romajiName'), names.get('englishName'), show.get('name'),
+                  show.get('preferredAltName'), *(show.get('altNames') or ()), names.get('nativeName'))
+    for value in candidates:
+        if isinstance(value, str):
+            value = sanitize_terminal_text(value).strip()
+            if value and value.casefold() != primary.casefold() and value.casefold() not in {'unknown', 'n/a', 'none', '-'}:
+                return primary, value
+    return primary, ''

@@ -38,8 +38,8 @@ def _style(role):
 RESET = "\033[0m"
 BOLD = "\033[1m"
 DIM = _style("muted")
-LABEL = _style("player.section")
-WHITE = _style("player.title")
+LABEL = _style("screen.column")
+WHITE = _style("primary")
 MUTED = _style("player.text")
 CYAN = _style("prompt")
 HINT = _style("muted")
@@ -94,7 +94,8 @@ def _section(label: str, value: str, w: int, lines: list) -> None:
     """Append a labelled section to *lines* if *value* is non-empty."""
     if not value:
         return
-    lines.append(f"{LABEL}{label}{RESET}")
+    heading_style = _style("screen.column") if label in {"Aired", "Studio", "Source"} else LABEL
+    lines.append(f"{heading_style}{label}{RESET}")
     for dl in _wrap_title(value, w - 2, 99).splitlines():
         lines.append(f"{MUTED}{dl}{RESET}")
     lines.append("")
@@ -105,49 +106,38 @@ def _build_content(show: dict, w: int) -> list[str]:
     lines: list[str] = []
 
     # ── Titles ────────────────────────────────────────────────────────
-    romaji  = show.get("romajiName") or show.get("name") or ""
-    english = show.get("englishName") or show.get("_display_english_name") or ""
+    from ..domain.titles import get_summary_titles
+    romaji, english = get_summary_titles(show)
     native  = show.get("nativeName") or ""
-    alts    = [a for a in (show.get("altNames") or []) if a]
+    seen = {str(value).strip().casefold() for value in (romaji, english) if value}
+    if native and native.strip().casefold() in seen:
+        native = ""
+    if native:
+        seen.add(native.strip().casefold())
+    alts = []
+    for value in show.get("altNames") or []:
+        if value and str(value).strip().casefold() not in seen:
+            seen.add(str(value).strip().casefold())
+            alts.append(str(value).strip())
 
+    from .cover_summary import REFERENCE_TITLE, REFERENCE_ALT, REFERENCE_TEXT
     if romaji:
         for tl in _wrap_title(romaji, w - 2, 2).splitlines():
-            lines.append(f"{WHITE}{tl}{RESET}")
-    if english and english != romaji:
+            lines.append(f"{REFERENCE_TITLE}{tl}{RESET}")
+    if not english or english.casefold() == romaji.casefold():
+        english = "No alternative title"
+    if english:
         for tl in _wrap_title(english, w - 2, 99).splitlines():
-            lines.append(f"{MUTED}{tl}{RESET}")
+            lines.append(f"{REFERENCE_ALT}{tl}{RESET}")
     lines.append("")
 
-    # ── Quick stats row ───────────────────────────────────────────────
-    stats: list[str] = []
-    fmt   = show.get("type") or show.get("format") or ""
-    if fmt:
-        stats.append(fmt.replace("_", " "))
-    status = resolved_media_status(show)
-    if status:
-        stats.append(status.replace("_", " ").title())
-    season_info = show.get("season") or {}
-    if isinstance(season_info, dict):
-        season_q = season_info.get("quarter") or ""
-        season_y = season_info.get("year") or ""
-    else:
-        season_q = str(season_info)
-        season_y = ""
-    if season_q and season_y:
-        stats.append(f"{season_q} {season_y}")
-    elif season_y:
-        stats.append(str(season_y))
-    rating = format_rating(show.get('score'), missing='')
-    if rating:
-        stats.append(f"{_style('metadata.rating')}⋆{MUTED}{rating[1:]}")
-    if stats:
-        lines.append(f"{MUTED}{(' • ').join(stats)}{RESET}")
+    from .cover_summary import metadata_lines
+    lines.extend(metadata_lines(show, width=max(1, w - 2)))
+    genres = genre_text(show)
+    if genres != "No genres available":
         lines.append("")
-
-
-    # ── Episodes ──────────────────────────────────────────────────────
-    avail_eps = (show.get("availableEpisodes") or {})
-    avail_sub = _positive_int(avail_eps.get("sub")) or _positive_int(avail_eps.get("dub"))
+        lines.extend(f"{REFERENCE_TEXT}{line}{RESET}" for line in _wrap_title(genres, w - 2, 99).splitlines())
+    lines.append("")
     total_eps = _positive_int(show.get("episodeCount")) or _positive_int(show.get("episodes"))
     # ── AniList tracking ──────────────────────────────────────────────
     al_list     = show.get("_anilist_list") or ""
@@ -165,35 +155,10 @@ def _build_content(show: dict, w: int) -> list[str]:
             status_str += f" • {al_progress}{total_str} eps"
         _section("AniList Status", status_str, w, lines)
 
-    # ── Episodes ──────────────────────────────────────────────────────
-    ep_parts: list[str] = []
-    if avail_sub is not None:
-        ep_parts.append(f"Available {avail_sub}")
-    if total_eps:
-        ep_parts.append(f"Total {total_eps}")
-
-    fmt = str(show.get("format") or show.get("type") or "").upper()
-    if ep_parts and fmt != "MOVIE" and total_eps != 1:
-        _section("Episodes", " • ".join(ep_parts), w, lines)
-
     # ── Next airing ───────────────────────────────────────────────────
     next_airing = format_next_airing(show)
     if next_airing:
         _section("Next Episode", next_airing.removeprefix('Next '), w, lines)
-
-    # ── Dates ─────────────────────────────────────────────────────────
-    start = _fmt_fuzzy_date(show.get("airedStart"))
-    end   = _fmt_fuzzy_date(show.get("airedEnd"))
-    if start or end:
-        date_str = start
-        if end:
-            date_str += f" → {end}" if start else end
-        _section("Aired", date_str, w, lines)
-
-    # ── Genres ────────────────────────────────────────────────────────
-    genres = genre_text(show)
-    if genres != "No genres available":
-        _section("Genres", genres, w, lines)
 
     # ── Description ───────────────────────────────────────────────────
     desc = _clean_html(str(show.get("description") or "").strip())
@@ -202,6 +167,16 @@ def _build_content(show: dict, w: int) -> list[str]:
         for dl in _wrap_title(desc, w - 2, 99).splitlines():
             lines.append(f"{MUTED}{dl}{RESET}")
         lines.append("")
+
+    # ── Dates ─────────────────────────────────────────────────────────
+    from .cover_summary import full_air_dates
+    _section("Aired", full_air_dates(show), w, lines)
+
+    from .responsive_metadata import _optional
+    for value in _optional(show):
+        if not value.endswith('m/ep'):
+            label, _, text = value.partition(' ')
+            _section(label, text, w, lines)
 
     # ── Native & Synonyms (Moved to bottom) ───────────────────────────
     if (native and native != romaji) or alts:
@@ -301,18 +276,26 @@ def _show_info_screen(
             last_geometry = geometry
             visible_poster = poster_raw if h >= 24 and w >= 40 else ""
             native = visible_poster if _poster_uses_native_protocol(visible_poster) else ""
-            p_lines = _poster_symbol_lines(visible_poster, POSTER_HEIGHT, w)
+            from .cover_summary import summary_indent, cover_summary
+            indent = summary_indent(w, bool(visible_poster))
             content = _build_content(show, w)
-
+            from .cover_summary import metadata_lines
+            def split_summary(lines):
+                boundary = next((i for i, line in enumerate(lines) if line in {LABEL + name + RESET for name in ("AniList Status", "Next Episode", "Description", "Aired", "Studio", "Source", "Alternative Titles")}), len(lines))
+                return lines[:boundary], lines[boundary:]
             from .screen_chrome import detail_header, shortcut_footer, place_footer
-            out = detail_header("Info", show, w) + [""]
-
-            # poster rows
-            if visible_poster:
-                for row in range(POSTER_HEIGHT):
-                    pl = p_lines[row] if row < len(p_lines) else ""
-                    out.append(f"\033[2K{pl}")
-                out.append("\033[2K") # Fixed gap below poster so scrolled text doesn't hit the image
+            out = detail_header("Info", show, w)
+            if indent:
+                narrow = _build_content(show, w - indent)
+                summary, _ = split_summary(narrow)
+                _, content = split_summary(content)
+                block, _, _ = cover_summary(summary, visible_poster, w, indent=indent)
+                out.extend("\033[2K" + line for line in block)
+                out.append("\033[2K")
+            elif visible_poster:
+                block, _, _ = cover_summary([], visible_poster, w)
+                out.extend("\033[2K" + line for line in block)
+                out.append("\033[2K")
 
             # scrollable content
             visible_h = max(1, h - len(out) - 2)
@@ -335,7 +318,7 @@ def _show_info_screen(
             out = ["\033[2K" + line for line in place_footer(out, h, footer)]
 
             clear_sig = terminal_images.replace_for_frame(has_image=bool(native))
-            overlay   = f"\033[4;1H{native}" if native else ""
+            overlay   = f"\033[3;1H{native}" if native else ""
             from .terminal_output import write_terminal
             write_terminal(
                 clear_sig + ("\033[2J" if first_frame_pending or resized else "")

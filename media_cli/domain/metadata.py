@@ -809,6 +809,8 @@ def apply_provider_metadata_to_history_show(show, provider_show):
     for key in ("status", "episodeCount", "airedStart", "airedEnd", "score", "type", "season",
                 "durationMinutes", "studios", "sourceMaterial"):
         val = provider_show.get(key)
+        if key in {"airedStart", "airedEnd"} and val:
+            val = merge_date_precision(show.get(key), val)
         if key == "status" and val and any(term in str(val).upper() for term in ("FINISHED", "COMPLETED", "ENDED")):
             val = "FINISHED"
         if val is not None and str(show.get(key)) != str(val):
@@ -885,3 +887,22 @@ def genre_text(show):
     elif not isinstance(genres, str):
         genres = ""
     return genres.strip().replace(", ", " • ") or "No genres available"
+
+
+def merge_date_precision(current, incoming):
+    """Fill missing date parts only when known components agree."""
+    import re
+    def parts(value):
+        if isinstance(value, dict):
+            return {key: value.get(key) for key in ('year', 'month')} | {'day': value.get('day') or value.get('date')}
+        match = re.fullmatch(r'(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?', str(value or ''))
+        return dict(zip(('year', 'month', 'day'), (int(v) if v else None for v in match.groups()))) if match else {}
+    old, new = parts(current), parts(incoming)
+    if not old:
+        return incoming if not current else current
+    if any(old.get(k) and new.get(k) and str(old[k]) != str(new[k]) for k in old):
+        return current
+    result = {k: old.get(k) or new.get(k) for k in ('year', 'month', 'day')}
+    if result == old:
+        return current
+    return {k: v for k, v in result.items() if v}

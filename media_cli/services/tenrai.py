@@ -20,6 +20,8 @@ def normalize_title(row):
         for entry in relation.get('entry') or []:
             if entry.get('type') == 'anime' and str(entry.get('mal_id') or '').isdecimal():
                 edges.append({'relationType': kind, 'node': {'idMal': entry['mal_id'], 'type': 'ANIME'}})
+    labelled = {str(value.get('type') or '').casefold(): value.get('title')
+                for value in row.get('titles') or [] if isinstance(value, dict)}
     start = ((row.get('aired') or {}).get('prop') or {}).get('from') or {}
     end = ((row.get('aired') or {}).get('prop') or {}).get('to') or {}
     duration = str(row.get('duration') or '')
@@ -32,7 +34,9 @@ def normalize_title(row):
             'season': {'year': row.get('year'), 'quarter': str(row.get('season') or '').title()},
             'airedEnd': {'year': end.get('year'), 'month': end.get('month'), 'date': end.get('day')} if end.get('year') else None,
             'malId': int(identity), 'name': row.get('title') or '',
-            'englishName': row.get('title_english') or '', 'nativeName': row.get('title_japanese') or '',
+            'englishName': row.get('title_english') or labelled.get('english') or '',
+            'nativeName': row.get('title_japanese') or labelled.get('japanese') or '',
+            'altNames': list(row.get('title_synonyms') or []),
             'description': row.get('synopsis') or '', 'genres': [g['name'] for g in row.get('genres') or [] if g.get('name')],
             'type': row.get('type'), 'episodeCount': row.get('episodes'), 'score': row.get('score'),
             'airedStart': {'year': start.get('year'), 'month': start.get('month'), 'date': start.get('day')},

@@ -72,3 +72,34 @@ def test_info_resize_without_input_keeps_chrome_and_scroll(monkeypatch):
         assert 'Info' in strip_ansi(frame) and 'AnimeXin' in strip_ansi(frame)
         assert 'scroll' in strip_ansi(frame) and 'back' in strip_ansi(frame)
     assert '\033[19;1H' in painted[-1]  # fixed footer divider matches standard lists
+
+
+@pytest.mark.parametrize('width,side', [(100, True), (60, False)])
+def test_info_summary_beside_cover_only_when_text_column_fits(monkeypatch, width, side):
+    import os
+    from types import SimpleNamespace
+    from test_player_screen_resize import body
+    from media_cli.ui import covers
+    frames = []
+    monkeypatch.setattr(os, 'get_terminal_size', lambda *a: os.terminal_size((width, 40)))
+    monkeypatch.setattr(info_screen, '_read_key', lambda fd: 'ESC')
+    monkeypatch.setattr(info_screen, '_input_ready', lambda fd: True)
+    monkeypatch.setattr(terminal_images, 'replace_for_frame', lambda **kw: '')
+    monkeypatch.setattr(terminal_images, 'clear_now', lambda: '')
+    monkeypatch.setattr(terminal_output, 'write_terminal', frames.append)
+    monkeypatch.setattr(covers, 'poster_uses_native_protocol', lambda raw: False)
+    monkeypatch.setattr(covers, 'poster_symbol_lines', lambda *a: ['COVER'] * 8)
+    # The shared composer owns both native and symbol image geometry.
+    from media_cli.ui import cover_summary
+    monkeypatch.setattr(cover_summary, 'poster_symbol_lines', lambda *a: ['COVER'] * 8)
+    info_screen._show_info_screen(
+        {'name': 'Example title', 'romajiName': 'Example title', 'englishName': 'Alternate', 'description': 'Full width description ' * 30},
+        0, poster_manager=SimpleNamespace(get=lambda show: 'COVER'), ui=None,
+    )
+    rows = body(frames[0])
+    title_row = next(i for i, line in enumerate(rows) if 'Alternate' in line)
+    assert (title_row == 2) is side
+    if side:
+        assert rows[title_row].startswith('COVER' + ' ' * 9)
+    assert next(i for i, line in enumerate(rows) if 'Description' in line) >= 11
+    assert 'back' in rows[-1]

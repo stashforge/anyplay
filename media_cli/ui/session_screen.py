@@ -36,6 +36,12 @@ def session_screen_picker(flags, ui, prompt, options, *, session, view_presentat
             from .styled_text import render_styled_text
             return tuple(render_styled_text(line, width=width, theme=view_presentation.theme) for line in (item.info_lines or session.current.info_lines))
         fields = view_presentation._details(item.id)
+        from .compact_header import SummaryMetadata, render_summary
+        if isinstance(fields.metadata, SummaryMetadata):
+            extra = item.extra_details or session.current.extra_details
+            parts = item.footer_context or ((session.current.info_context,) if session.current.info_context else ())
+            context = " · ".join((*parts, *((item.activity,) if item.activity else ())))
+            return render_summary(fields.title, fields.secondary, fields.metadata, extra, context, width, theme=view_presentation.theme)
         lines = render_detail_lines(primary=fields.title, secondary=fields.secondary,
                                     details=fields.metadata, width=width, theme=view_presentation.theme)
         from .library_info import finish_info_panel
@@ -70,7 +76,7 @@ def session_screen_picker(flags, ui, prompt, options, *, session, view_presentat
         return session.navigation is not None or any(status.kind is not StatusKind.LOADING for status in statuses)
 
     view = session.current
-    from .screen_chrome import standard_screen_title, list_header_context
+    from .screen_chrome import list_header_context, standard_screen_title
     key_aliases, shortcut_help = {}, []
     for action in view.actions:
         alias = {"information": "i", "refresh_title": "r", "refresh": "r",

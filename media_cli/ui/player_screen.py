@@ -74,7 +74,7 @@ def _style(role):
     return MINT_SCREEN_THEME.prefix(MINT_SCREEN_THEME.resolve_style(role))
 
 
-TITLE_COLOR = _style("player.title")
+TITLE_COLOR = _style("primary")
 SECTION_LABEL = _style("player.section")
 TEXT_COLOR = _style("player.text")
 RESET = "\033[0m"
@@ -548,9 +548,11 @@ def render(
         w, h = 80, 24
 
     show = s["show"]
-    title = s.get("content_title") or (get_show_display_title(show) if show else "Unknown")
+    from ..domain.titles import get_summary_titles
+    summary_title, summary_alternate = get_summary_titles(show) if show else ("Unknown", "")
+    title = s.get("content_title") or summary_title
     alt_title = (s["content_secondary"] if s.get("content_secondary") is not None
-                 else get_display_titles(show, title) if show else "")
+                 else get_display_titles(show, title) if s.get("content_title") else summary_alternate)
 
     # Target episode: e.g. "EP 1" or "EP 1/12"
     target_ep = s.get("current_ep_label") or str(s.get("current_ep", "") or "")
@@ -613,7 +615,7 @@ def render(
     si = s.get("stream_info", {})
     mirror = si.get("mirror")
     stream_str = ""
-    if mirror:
+    if mirror and str(mirror).casefold() != "unknown":
         pref_star = f" \u2022 {_style('player.preferred')}Preferred \u2605" if si.get("is_pref") else ""
         stream_str = f"{mirror}{pref_star}\033[0m"
 
@@ -641,6 +643,9 @@ def render(
             ui.hovered_show_obj = show
         poster_raw = poster_manager.get(show) or ""
 
+    from .cover_summary import summary_indent, cover_summary
+    indent = summary_indent(w, bool(poster_raw))
+    summary_width = w - indent
     native_poster = poster_raw if _poster_uses_native_protocol(poster_raw) else ""
     poster_key = (
         hashlib.sha256(poster_raw.encode("utf-8", errors="ignore")).hexdigest()
@@ -650,7 +655,7 @@ def render(
     poster_changed = resized or poster_key != s.get("_last_poster_key")
 
     from .screen_chrome import detail_header, shortcut_footer, place_footer
-    chrome = detail_header("Playing", show, w) + [""]
+    chrome = detail_header("Playing", show, w)
     footer = []
     if is_playing:
         shortcut_lines = _player_shortcuts(show, s, w)
@@ -673,21 +678,39 @@ def render(
     except Exception:
         pass
 
+    from .cover_summary import REFERENCE_TITLE, REFERENCE_ALT, REFERENCE_TEXT
     # ── Unified Header ──
-    if not compact:
+    if not compact and not indent:
         content.append("")
-    for tl in _wrap_title(title, max(1, w - 4), 1 if compact else 2).splitlines():
-        content.append(f"{TITLE_COLOR}{tl}{RESET}")
-    if alt_title and not compact:
-        for atl in _wrap_title(alt_title, w - 4, 2).splitlines():
-            content.append(f"{TEXT_COLOR}{atl}\033[0m")
+    for tl in _wrap_title(title, max(1, summary_width - 4), 1 if compact else 2).splitlines():
+        content.append(f"{REFERENCE_TITLE}{tl}{RESET}")
+    if not compact:
+        alt_title = alt_title if alt_title and alt_title.casefold() != title.casefold() else "No alternative title"
+        for atl in _wrap_title(alt_title, summary_width - 4, 2).splitlines():
+            content.append(f"{REFERENCE_ALT}{atl}\033[0m")
+    if not compact:
+        from .cover_summary import summary_heading
+        content.append("")
     if meta_line and h >= 14:
-        content.append(f"{TEXT_COLOR}{meta_line}\033[0m")
+        if s.get("content_metadata") is None:
+            from .cover_summary import metadata_lines
+            content.extend(metadata_lines(show, ttype, width=max(1, summary_width - 1)))
+        else:
+            content.append(f"{TEXT_COLOR}{meta_line}\033[0m")
     if next_air_line and not compact:
         content.append(next_air_line)
+    if indent:
+        from ..domain.metadata import genre_text as summary_genres
+        genres_line = summary_genres(show)
+        if genres_line != 'No genres available':
+            if not compact:
+                content.append('')
+            content.extend(f"{REFERENCE_TEXT}{line}{RESET}" for line in
+                           _wrap_title(genres_line, max(1, summary_width - 4), 2).splitlines())
+
+    summary_end = len(content)
 
     if is_playing:
-        state_str = _playback_status_text(props, audio_only=bool(s.get("audio_only")))
         pt_sec = props.get("playback-time", 0) or 0
         dur_sec = props.get("duration", 0) or 0
         rem_sec = dur_sec - pt_sec if dur_sec > 0 else 0
@@ -697,29 +720,21 @@ def render(
         if dur_sec > 0:
             time_line += f"  •  -{_fmt_time(rem_sec)}"
 
+        from .cover_summary import summary_heading
         if not compact:
             content.append("")
-            content.append(f"{SECTION_LABEL}Currently Playing{RESET}")
-        label = s.get("current_ep_label") or str(s["current_ep"])
-        from media_cli.domain.episodes import episode_label
-        ep_str = episode_label(label)
-        if s.get("content_stream") is not None:
-            if s["content_stream"]:
-                content.append(f"{TEXT_COLOR}{s['content_stream']}\033[0m")
-        elif stream_str:
-            content.append(f"{TEXT_COLOR}{ep_str} • {stream_str}\033[0m")
-        else:
-            content.append(f"{TEXT_COLOR}{ep_str}\033[0m")
-        if not compact:
-            content.append("")
+            content.append(summary_heading("Currently"))
         _idx_state = len(content)
-        content.append(f"{_style('player.status')}{state_str}\033[0m")
+        s["_playback_stream"] = stream_str
+        playback_rows = _playback_lines(s, props, w)
+        content.extend(_paint_playback_line(line) for line in playback_rows)
+        s["_playback_line_count"] = len(playback_rows)
         _idx_bar = len(content)
         content.append(bar)
         _idx_time = len(content)
         content.append(f"{TEXT_COLOR}{time_line}\033[0m")
-        poster_rows = POSTER_HEIGHT if poster_raw else 0
-        # Leave the final terminal row unused: writing there can scroll the frame.
+        poster_rows = max(0, POSTER_HEIGHT - summary_end) if indent else POSTER_HEIGHT if poster_raw else 0
+        # Shared chrome owns the bottom rows; descriptions use the remaining space.
         detail_budget = max(0, h - len(chrome) - len(footer) - poster_rows - len(content) - 1)
         detail_lines = []
         genres = show.get("genres") if isinstance(show, dict) else None
@@ -729,26 +744,43 @@ def render(
             genre_text = ", ".join(str(item) for item in genres[:5] if item)
         else:
             genre_text = str(genres or "").strip()
-        if genre_text and detail_budget >= 3:
-            detail_lines.append(f"{SECTION_LABEL}Genres{RESET}")
+        if genre_text and detail_budget >= 3 and not indent:
+            from .cover_summary import summary_heading
+            detail_lines.append(summary_heading("genres"))
             detail_lines.append(f"{TEXT_COLOR}" + genre_text.replace(", ", " • ") + "\033[0m")
         description = str(show.get("description") or "").strip() if isinstance(show, dict) else ""
+        from .responsive_metadata import _optional
+        from .cover_summary import full_air_dates
+        detailed = []
+        dates = full_air_dates(show)
+        if dates:
+            detailed.append("Aired " + dates)
+        detailed.extend(value for value in _optional(show) if not value.endswith("m/ep"))
+        from .cover_summary import detail_field_line
+        detailed_rows = [detail_field_line(line) for value in detailed
+                         for line in _wrap_title(value, max(1, w - 4), 99).splitlines()]
+        if len(detailed_rows) + 5 > detail_budget - len(detail_lines):
+            detailed_rows = []
         if description:
             import html
             description = html.unescape(description)
             description = re.sub(r"<[^>]+>", " ", description)
             description = re.sub(r"\s+", " ", description).strip()
 
-            max_desc_lines = detail_budget - len(detail_lines) - (2 if detail_lines else 1) - 1
+            max_desc_lines = detail_budget - len(detail_lines) - (2 if detail_lines else 1) - 1 - (len(detailed_rows) + 1 if detailed_rows else 0)
 
             if max_desc_lines > 0:
                 if detail_lines:
                     detail_lines.append("")
-                detail_lines.append(f"{SECTION_LABEL}Description{RESET}")
+                detail_lines.append(summary_heading("Description"))
                 detail_lines.extend(
                     f"{TEXT_COLOR}{line}\033[0m"
                     for line in _wrap_title(description, max(1, w - 4), max_desc_lines).splitlines()
                 )
+        if detailed_rows:
+            if detail_lines:
+                detail_lines.append("")
+            detail_lines.extend(detailed_rows)
         if detail_lines:
             content.append("")
             content.extend(detail_lines)
@@ -758,7 +790,7 @@ def render(
 
         content.append(_loading_status_line(s, loading_snapshot))
         content.append("")
-        log_budget = max(0, h - len(chrome) - len(footer) - (POSTER_HEIGHT if poster_raw else 0) - len(content))
+        log_budget = max(0, h - len(chrome) - len(footer) - (max(0, POSTER_HEIGHT - summary_end) if indent else POSTER_HEIGHT if poster_raw else 0) - len(content))
         if log_budget:
             content.extend(s["status_lines"][-log_budget:])
 
@@ -770,20 +802,16 @@ def render(
         chrome = chrome[:2]
         content = [_loading_status_line(s, loading_snapshot)]
 
-    out = list(chrome)
-    if poster_raw:
-        poster_lines = _poster_symbol_lines(poster_raw, POSTER_HEIGHT, w)
-        for row in range(POSTER_HEIGHT):
-            line = poster_lines[row] if row < len(poster_lines) else ""
-            if line:
-                out.append(f"\033[2K{line}")
-            elif poster_changed:
-                out.append("\033[2K")
-            else:
-                out.append("")
-
-    for line in content[:max(0, h - 1 - len(out))]:
-        out.append(f"\033[2K{_fit_terminal_line(line, w)}")
+    if indent:
+        summary = content[:summary_end]
+        rest = content[summary_end:]
+    else:
+        summary, rest = content, []
+    block, summary_row, summary_column = cover_summary(
+        summary, poster_raw, w, indent=indent,
+        cover_lines=_poster_symbol_lines(poster_raw, POSTER_HEIGHT, w) if poster_raw else [],
+    )
+    out = list(chrome) + ["\033[2K" + _fit_terminal_line(line, w) for line in block + rest]
 
     if footer:
         out = ["\033[2K" + line for line in place_footer(out, h, footer)]
@@ -805,8 +833,12 @@ def render(
     s["_cached_h"] = h
     s["_cached_geometry"] = geometry
     s["_cached_playing"] = is_playing
-    poster_row_count = POSTER_HEIGHT if poster_raw else 0
-    content_start = len(chrome) + poster_row_count + 1
+    s["_summary_column"] = 0
+    s["_summary_width"] = w
+    if indent:
+        content_start = len(chrome) + len(block) - summary_end + 1
+    else:
+        content_start = len(chrome) + summary_row + 1
     if is_playing and content_start + _idx_time <= h - len(footer):
         s["_row_state"] = content_start + _idx_state
         s["_row_bar"]   = content_start + _idx_bar
@@ -815,6 +847,30 @@ def render(
         s["_row_state"] = None
         s["_row_bar"]   = None
         s["_row_time"]  = None
+
+
+def _paint_playback_line(line):
+    """Accent only the actual playback state; episode/stream text stays neutral."""
+    for status in ('Playing', 'Paused'):
+        if line == status or line.startswith(status + ' ·'):
+            return _style('player.status') + status + RESET + TEXT_COLOR + line[len(status):] + RESET
+    return TEXT_COLOR + line + RESET
+
+
+def _playback_lines(state, props, width):
+    """Keep live status and episode/stream identity together at every width."""
+    from ..domain.episodes import episode_label
+    from ..core.terminal import strip_ansi, sanitize_terminal_text
+    status = strip_ansi(_playback_status_text(props, audio_only=bool(state.get("audio_only"))))
+    # The neutral status text leaves emphasis to the progress fill.
+    status = status.removeprefix("▶ ").removeprefix("⏸ ")
+    label = episode_label(state.get("current_ep_label") or str(state.get("current_ep", "")))
+    stream = state.get("content_stream")
+    if stream is None:
+        stream = state.get("_playback_stream", "")
+    detail = " · ".join(str(value) for value in (label, stream) if value)
+    text = sanitize_terminal_text(status + (" · " + detail if detail else ""))
+    return _wrap_title(text, max(1, width - 4), 99).splitlines()
 
 
 def _playback_status_text(props: dict, *, audio_only=False) -> str:
@@ -849,19 +905,29 @@ def update_mpv_props(props: dict | None) -> None:
 
         if (cur_w == w and cur_h == s.get("_cached_h", 0)
                 and layout_signature() == s.get("_cached_geometry")):
-            state_str = _playback_status_text(props, audio_only=bool(s.get("audio_only")))
+            playback_rows = _playback_lines(s, props, w)
+            if len(playback_rows) != s.get("_playback_line_count", 1):
+                render()
+                return
             pt_sec  = props.get("playback-time", 0) or 0
             dur_sec = props.get("duration", 0) or 0
             rem_sec = dur_sec - pt_sec if dur_sec > 0 else 0
-            bar = _thin_progress_bar(pt_sec, dur_sec, w - 4)
+            text_width = s.get("_summary_width", w)
+            column = s.get("_summary_column", 0) + 1
+            clear = "\033[K" if column > 1 else "\033[2K"
+            bar = _thin_progress_bar(pt_sec, dur_sec, text_width - 4)
             time_line = f"{_fmt_time(pt_sec)} / {_fmt_time(dur_sec)}"
             if dur_sec > 0:
                 time_line += f"  \u2022  -{_fmt_time(rem_sec)}"
 
+            status_output = "".join(
+                f"\033[{row_state + index};{column}H{clear}{_fit_terminal_line(_paint_playback_line(line), text_width)}\033[0m"
+                for index, line in enumerate(playback_rows)
+            )
             _safe_stdout_write(
-                f"\033[{row_state};1H\033[2K{_style('player.status')}{_fit_terminal_line(state_str, w)}\033[0m"
-                f"\033[{row_bar};1H\033[2K{_fit_terminal_line(bar, w)}"
-                f"\033[{row_time};1H\033[2K{_style('player.time')}{_fit_terminal_line(time_line, w)}\033[0m"
+                status_output
+                + f"\033[{row_bar};{column}H{clear}{_fit_terminal_line(bar, text_width)}"
+                f"\033[{row_time};{column}H{clear}{_style('player.time')}{_fit_terminal_line(time_line, text_width)}\033[0m"
                 "\033[?25l"
             )
             return
