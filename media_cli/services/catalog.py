@@ -420,6 +420,11 @@ def _ensure_episode_ids(show: dict, ttype: str, status_cb: Callable[[str], None]
     p_key = title_provider_key(show)
     from .browser_access.integration import browser_task_options
     wait_timeout, operation_key = browser_task_options(p_key)
+    if p_key == 'torrent':
+        from ..torrents.metadata import CATALOG_TIMEOUT
+        # The shared 30s HTTP budget must not expire before the native
+        # metadata helper's 60s discovery + bounded process cleanup.
+        wait_timeout = max(wait_timeout, CATALOG_TIMEOUT)
     task_key = ((f"{p_key}:{show_id}" if show_id else str(id(show))) + operation_key, ttype)
 
     created = False

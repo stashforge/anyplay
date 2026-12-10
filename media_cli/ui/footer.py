@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum
+from typing import cast
 
 from ..core.terminal import display_width, fit_terminal_line, sanitize_terminal_text, truncate_display
 from .theme import DEFAULT_THEME, TextStyle, Theme
@@ -72,7 +74,9 @@ class Footer:
 FooterInput = Footer | str
 
 
-def render_footer(footer: Footer, width: int, *, theme: Theme = DEFAULT_THEME) -> str:
+def render_footer(
+    footer: Footer, width: int, *, theme: Theme = DEFAULT_THEME, spinner_style: object | None = None
+) -> str:
     """Style every segment independently; never inherit a previous role's color."""
     if not isinstance(theme, Theme):
         raise TypeError("Footer.theme requires Theme")
@@ -93,6 +97,11 @@ def render_footer(footer: Footer, width: int, *, theme: Theme = DEFAULT_THEME) -
             if has_loading_indicator:
                 indicator = ""
             has_loading_indicator = has_loading_indicator or bool(indicator)
+            if indicator and spinner_style is not None:
+                from .spinner import spinner_frame, spinner_frames
+
+                if indicator in cast(Callable[[object], list[str]], spinner_frames)(spinner_style):
+                    indicator = cast(Callable[[object], str], spinner_frame)(spinner_style)
         message = f"{indicator} {status.message}" if indicator else status.message
         chunks.append((message, statuses[status.kind]))
     navigation = tuple((text, theme.context) for text in footer.context) + tuple(

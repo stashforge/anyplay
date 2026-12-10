@@ -74,7 +74,8 @@ def _style(role):
     return MINT_SCREEN_THEME.prefix(MINT_SCREEN_THEME.resolve_style(role))
 
 
-TITLE_COLOR = _style("primary")
+from .cover_summary import summary_title_prefix
+TITLE_COLOR = summary_title_prefix()
 SECTION_LABEL = _style("player.section")
 TEXT_COLOR = _style("player.text")
 RESET = "\033[0m"
@@ -678,16 +679,15 @@ def render(
     except Exception:
         pass
 
-    from .cover_summary import REFERENCE_TITLE, REFERENCE_ALT, REFERENCE_TEXT
     # ── Unified Header ──
     if not compact and not indent:
         content.append("")
     for tl in _wrap_title(title, max(1, summary_width - 4), 1 if compact else 2).splitlines():
-        content.append(f"{REFERENCE_TITLE}{tl}{RESET}")
+        content.append(f"{TITLE_COLOR}{tl}{RESET}")
     if not compact:
         alt_title = alt_title if alt_title and alt_title.casefold() != title.casefold() else "No alternative title"
         for atl in _wrap_title(alt_title, summary_width - 4, 2).splitlines():
-            content.append(f"{REFERENCE_ALT}{atl}\033[0m")
+            content.append(f'{_style("summary.alternate")}{atl}\033[0m')
     if not compact:
         from .cover_summary import summary_heading
         content.append("")
@@ -705,7 +705,7 @@ def render(
         if genres_line != 'No genres available':
             if not compact:
                 content.append('')
-            content.extend(f"{REFERENCE_TEXT}{line}{RESET}" for line in
+            content.extend(f'{_style("library.genre")}{line}{RESET}' for line in
                            _wrap_title(genres_line, max(1, summary_width - 4), 2).splitlines())
 
     summary_end = len(content)

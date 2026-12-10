@@ -13,6 +13,9 @@ startup_checkpoint("imports")
 
 
 def _cleanup():
+    if 'media_cli.app.history_persistence' in sys.modules:
+        from ..app.history_persistence import flush_history_writes
+        flush_history_writes()
     # Stop owned image tools before deleting incognito files. Late network jobs
     # cannot start a new converter after this point.
     if 'media_cli.ui.image_process' in sys.modules:

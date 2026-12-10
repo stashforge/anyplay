@@ -19,7 +19,7 @@ DEFAULT_TRACKERS = (
 
 @dataclass(frozen=True)
 class TorrentSearchConfig:
-    limit: int = 50
+    limit: int = 100
     offset: int = 0
     min_seeders: int = 0
     hydrate_top: int = 20
@@ -88,7 +88,7 @@ def _parse_size_range(value: Any) -> tuple[int, int] | None:
 def torrent_search_config_from_app_config(config: dict[str, Any] | None) -> TorrentSearchConfig:
     config = config or {}
     return TorrentSearchConfig(
-        limit=_int_config(config.get("torrent_search_limit"), 50, minimum=1),
+        limit=_int_config(config.get("torrent_search_limit"), 100, minimum=1),
         min_seeders=_int_config(config.get("torrent_min_seeders"), 2, minimum=0),
         hydrate_top=_int_config(config.get("torrent_hydrate_top"), 5, minimum=0),
         prefer_size=_parse_size_range(config.get("torrent_prefer_size", "150MB:2500MB")),

@@ -3,25 +3,6 @@ from ..core.terminal import display_width, truncate_display
 from .covers import POSTER_WIDTH, POSTER_HEIGHT, poster_symbol_lines
 
 
-# Temporary reference palette. Keep isolated until shared metadata themes are revised.
-def _reference_theme():
-    from dataclasses import replace
-    from ..state.theme import MINT_SCREEN_THEME
-    from .theme import TextStyle
-    styles = {
-        'library.value': TextStyle((200, 200, 200)),
-        'library.separator': TextStyle((135, 135, 135)),
-        'metadata.rating': TextStyle((226, 197, 127)),
-        'library.airing': TextStyle((132, 199, 231)),
-        'library.finished': TextStyle((200, 200, 200)),
-        'library.pending': TextStyle((200, 200, 200)),
-        'library.cancelled': TextStyle((200, 200, 200)),
-    }
-    return replace(MINT_SCREEN_THEME, extensions=tuple(
-        (role, styles.get(role, style)) for role, style in MINT_SCREEN_THEME.extensions))
-
-
-REFERENCE_THEME = _reference_theme()
 def summary_title_prefix(theme=None):
     """Use the same foreground and normal weight as list options."""
     from dataclasses import replace
@@ -30,12 +11,7 @@ def summary_title_prefix(theme=None):
     return theme.reset + theme.prefix(replace(theme.row_normal, bold=False))
 
 
-REFERENCE_TITLE = summary_title_prefix()
-REFERENCE_ALT = '\033[38;2;135;135;135m'
-REFERENCE_TEXT = '\033[38;2;200;200;200m'
-
-
-def metadata_lines(show, translation=None, *, width=80):
+def metadata_lines(show, translation=None, *, width=80, theme=None):
     """Pack whole semantic fields using their terminal-cell widths."""
     from ..domain.metadata import resolved_media_status, format_rating, positive_int, show_years
     from ..domain.titles import wrap_title
@@ -43,6 +19,8 @@ def metadata_lines(show, translation=None, *, width=80):
     from .styled_text import StyledText, TextRun, render_styled_text
     from ..core.terminal import sanitize_terminal_text
 
+    from ..state.theme import MINT_SCREEN_THEME
+    theme = theme or MINT_SCREEN_THEME
     show = show or {}
     width = max(1, width)
     def field(value, label='', role='library.value'):
@@ -102,7 +80,7 @@ def metadata_lines(show, translation=None, *, width=80):
         runs, used = [], 0
         def flush():
             if runs:
-                lines.append(render_styled_text(StyledText(tuple(runs)), width=width + 1, theme=REFERENCE_THEME))
+                lines.append(render_styled_text(StyledText(tuple(runs)), width=width + 1, theme=theme))
         for item in group:
             text = plain(item)
             size = display_width(text)
@@ -111,7 +89,7 @@ def metadata_lines(show, translation=None, *, width=80):
                 runs, used = [], 0
             if size > width:
                 for line in wrap_title(text, width, 99).splitlines():
-                    lines.append(render_styled_text(StyledText(paint(item, line)), width=width + 1, theme=REFERENCE_THEME))
+                    lines.append(render_styled_text(StyledText(paint(item, line)), width=width + 1, theme=theme))
                 continue
             if runs:
                 runs.append(TextRun(separator, 'library.separator'))

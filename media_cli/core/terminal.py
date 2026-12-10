@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from functools import lru_cache
 
 _ANSI_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 _TERMINAL_STRING_RE = re.compile(
@@ -41,7 +42,19 @@ def char_width(char: str) -> int:
 
 
 def display_width(value: object) -> int:
-    return sum(char_width(char) for char in strip_ansi(str(value or "")))
+    text = strip_ansi(value)
+    if text.isascii():
+        return len(text)
+    # Repeated titles and chrome share cell widths regardless of ANSI styling.
+    # Bound both entry count and text length; large terminal payloads are transient.
+    return _cached_text_width(text) if len(text) <= 1024 else _text_width(text)
+
+
+def _text_width(text: str) -> int:
+    return sum(char_width(char) for char in text)
+
+
+_cached_text_width = lru_cache(maxsize=4096)(_text_width)
 
 
 def truncate_display(value: object, max_width: int) -> str:

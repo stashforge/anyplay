@@ -53,11 +53,13 @@ def build(source=None, options=None, **kwargs):
 
 def test_catalog_loading_footer_preserves_changing_spinner_frames():
     from media_cli.ui.footer import render_footer
+    from dataclasses import replace
 
     first = build(loading_message='Loading SUB episodes…', loading_indicator='⣾')
     second = build(loading_message='Loading SUB episodes…', loading_indicator='⣽')
-    assert strip_ansi(render_footer(first.footer, 80)).startswith('⣾ Loading SUB episodes…')
-    assert strip_ansi(render_footer(second.footer, 80)).startswith('⣽ Loading SUB episodes…')
+    assert strip_ansi(render_footer(replace(first.footer, statuses=first.footer_statuses), 80)).startswith('⣾ Loading SUB episodes…')
+    assert strip_ansi(render_footer(replace(second.footer, statuses=second.footer_statuses), 80)).startswith('⣽ Loading SUB episodes…')
+    assert first.footer == second.footer
     assert first != second
 
 

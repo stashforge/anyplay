@@ -76,3 +76,25 @@ def test_plain_text_rejects_raw_colors_controls_and_wrong_types(source):
 def test_invalid_width_fails_early(columns):
     with pytest.raises((ValueError, TypeError)):
         render_row_text(content(), columns=columns)
+
+
+def test_cached_row_reuses_only_matching_content_width_query_selection_and_theme(monkeypatch):
+    from dataclasses import replace
+    from media_cli.ui import row_text
+    from media_cli.ui.theme import TextStyle
+    row_text._render_cache.clear()
+    calls = []
+    original = row_text.fit_styled_text
+    def fit(*args, **kwargs):
+        calls.append(True)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(row_text, 'fit_styled_text', fit)
+    source = StyledText((TextRun('Cached title E12', 'details'),))
+    first = render_row_text(source, columns=40)
+    assert render_row_text(source, columns=40) is first and len(calls) == 1
+    render_row_text(source, columns=10)
+    render_row_text(source, columns=40, query='title')
+    render_row_text(source, columns=40, selected=True)
+    render_row_text(source, columns=40, theme=replace(DEFAULT_THEME, details=TextStyle(123)))
+    render_row_text(StyledText((TextRun('Updated E13', 'details'),)), columns=40)
+    assert len(calls) == 6

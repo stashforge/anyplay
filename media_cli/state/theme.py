@@ -14,7 +14,7 @@ APPLICATION_THEME = replace(
         ("anilist.paused", TextStyle(BasicColor.MAGENTA)),
         ("anilist.rewatching", TextStyle(BasicColor.GREEN)),
         ("metadata.status", TextStyle(250)),
-        ("metadata.rating", TextStyle(179)),
+        ("metadata.rating", TextStyle((226, 197, 127))),
         ("metadata.airing", TextStyle(117)),
         ("metadata.offline", TextStyle((230, 80, 80))),
         ("metadata.separator", TextStyle(248)),
@@ -51,13 +51,15 @@ MINT_SCREEN_THEME = replace(
     prompt=TextStyle(114), query=TextStyle(253),
     query_cursor=TextStyle(0, background=114),
     row_normal=TextStyle((216, 216, 216)), row_selected=TextStyle((216, 216, 216)), row_match=TextStyle(114),
-    tab_active=TextStyle(114), tab_inactive=TextStyle(240),
+    tab_active=TextStyle(114, bold=True), tab_inactive=TextStyle((144, 144, 144)),
     extensions=tuple((role, TextStyle() if role == "episode.label" else style)
                      for role, style in APPLICATION_THEME.extensions) + (
         ("screen.brand", TextStyle(114, bold=True)),
         ("screen.key", TextStyle(108)),
+        ("screen.position", TextStyle(108)),
         ("screen.column", TextStyle(240)),
         ("table.secondary", TextStyle(245)),
+        ("table.watched", TextStyle((200, 200, 200))),
         ("torrent.knaben", TextStyle(114)),
         ("torrent.yts", TextStyle(114)),
         ("torrent.nyaa", TextStyle(176)),
@@ -71,12 +73,14 @@ MINT_SCREEN_THEME = replace(
         ("screen.home_selected", TextStyle(253, bold=True)),
         ("screen.logo_high", TextStyle(157, bold=True)),
         ("screen.logo_low", TextStyle(65, bold=True)),
-        ("library.value", TextStyle()),
-        ("library.genre", TextStyle()),
-        ("library.progress", TextStyle()),
-        ("library.label", TextStyle(240)),
-        ("library.separator", TextStyle(240)),
-        ("library.airing", TextStyle(117)),
+        ("summary.alternate", TextStyle((135, 135, 135))),
+        ("summary.context", TextStyle((135, 135, 135))),
+        ("library.value", TextStyle((200, 200, 200))),
+        ("library.genre", TextStyle((200, 200, 200))),
+        ("library.progress", TextStyle((200, 200, 200))),
+        ("library.label", TextStyle((135, 135, 135))),
+        ("library.separator", TextStyle((135, 135, 135))),
+        ("library.airing", TextStyle((132, 199, 231))),
         ("library.finished", TextStyle(114)),
         ("library.pending", TextStyle(179)),
         ("library.cancelled", TextStyle(174)),
@@ -87,6 +91,10 @@ MINT_SCREEN_THEME = replace(
 MINT_THEME = MINT_SCREEN_THEME
 _LAVENDER_COLORS = {
     None: (216, 211, 233),
+    (216, 216, 216): (216, 211, 233),
+    (200, 200, 200): (206, 198, 222),
+    (135, 135, 135): (145, 132, 162),
+    (144, 144, 144): (163, 151, 183),
     253: (234, 226, 249), 252: (216, 211, 233), 250: (216, 211, 233),
     248: (188, 178, 207), 245: (163, 151, 183), 244: (146, 133, 169),
     240: (104, 92, 124), 238: (72, 63, 87),
@@ -116,13 +124,17 @@ LAVENDER_THEME = _lavender_theme(MINT_THEME)
 # Keep success/failure meanings independent of decorative accent colors.
 LAVENDER_THEME = replace(LAVENDER_THEME, extensions=tuple(
     (role, dict(MINT_THEME.extensions)[role] if role in {
-        'library.finished', 'library.progress', 'history.new_release', 'episode.downloaded',
+        'library.finished', 'history.new_release', 'episode.downloaded',
         'engine.api', 'torrent.knaben', 'torrent.yts',
     } else style) for role, style in LAVENDER_THEME.extensions
 ))
 # Ember changes the full text hierarchy while inheriting the terminal canvas.
 _EMBER_COLORS = {
     None: (224, 211, 190),
+    (216, 216, 216): (224, 211, 190),
+    (200, 200, 200): (210, 193, 171),
+    (135, 135, 135): (153, 132, 111),
+    (144, 144, 144): (166, 147, 128),
     253: (238, 222, 199), 252: (224, 211, 190), 250: (224, 211, 190),
     248: (189, 171, 150), 245: (166, 147, 128), 244: (150, 133, 117),
     240: (113, 96, 81), 238: (79, 65, 55),

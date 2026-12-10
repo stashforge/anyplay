@@ -45,10 +45,11 @@ def test_table_right_aligns_supporting_columns_and_panel_has_five_useful_lines()
     assert rendered[0].index('5') == rendered[1].index('100')+2
     assert '1.4 GB' in rendered[0]
     lines=[strip_ansi(line) for line in information(shows[0],120,MINT_SCREEN_THEME)]
-    assert len(lines)==5 and all(lines)
-    assert 'downloads 3578' in lines[2]
-    assert 'trust unknown' in lines[1] and 'score ' in lines[3]
-    assert lines[4] == 'No title warnings'
+    assert len(lines)==5
+    assert 'Downloads 3578' in lines[2]
+    assert 'Source nyaa' in lines[3]
+    assert 'trust unknown' not in ' '.join(lines) and 'score ' not in ' '.join(lines)
+    assert lines[4] == ''
 
 
 def test_catalog_loading_text_is_about_files_not_translation():

@@ -169,3 +169,40 @@ def test_item_cache_rebinds_provider_record_and_prunes_removed_rows():
     assert control.session.current.items[0] is not original
     assert control.session.current.items[0].reference is replacement
     assert set(control._item_cache) == {'anikoto:one'}
+
+
+def test_unchanged_rows_skip_expensive_projection_and_nested_changes_refresh(monkeypatch):
+    from media_cli.app import search_results_view
+    from unittest.mock import Mock
+    project = Mock(wraps=search_results_view.build_show_detail_lines)
+    monkeypatch.setattr(search_results_view, 'build_show_detail_lines', project)
+    data, readers = source()
+    record = {'_id': 'one', 'name': 'One', 'genres': ['Action']}
+    data.shows, data.done, data.loading = [record], True, ''
+    control = controller(readers)
+    assert project.call_count == 1
+    first = control.session.current.items[0]
+    publish(control)
+    assert project.call_count == 1
+    record['genres'].append('Magic')
+    publish(control)
+    assert project.call_count == 2
+    assert control.session.current.items[0] is not first
+    assert 'Magic' in dict(control.session.current.items[0].filter_values)['genre']
+
+
+def test_republished_identical_record_rebinds_without_rebuilding_details(monkeypatch):
+    from media_cli.app import search_results_view
+    from unittest.mock import Mock
+    project = Mock(wraps=search_results_view.build_show_detail_lines)
+    monkeypatch.setattr(search_results_view, 'build_show_detail_lines', project)
+    data, readers = source()
+    data.shows, data.done, data.loading = [{'_id': 'one', 'name': 'One'}], True, ''
+    control = controller(readers)
+    old = control.session.current.items[0]
+    replacement = dict(data.shows[0])
+    data.shows = [replacement]
+    publish(control)
+    assert control.session.current.items[0].reference is replacement
+    assert control.session.current.items[0].details is old.details
+    assert project.call_count == 1

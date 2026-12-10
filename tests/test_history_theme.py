@@ -30,7 +30,7 @@ def test_history_cursor_background_and_active_tab_follow_selected_theme(monkeypa
         cursor = re.escape(selected.prefix(selected.prompt)) + r"(?:\x1b\[[0-9;]*m)*▍"
         assert re.search(cursor, row)
         assert selected.prefix(selected.tab_active) + 'Active' in frame.lines[2]
-        expected = selection_style.paint_selection('Example', 100, selected, style)
+        expected = selection_style.paint_selection('Example', 100, selected, 'solid' if style == 'fade' else style)
         background = re.search(r'\x1b\[48;2;[0-9;]+m', expected).group()
         assert background in row
         return on_key('ESC')

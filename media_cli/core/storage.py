@@ -27,15 +27,15 @@ and calling :func:`reset_caches`.
 """
 
 import os
-from threading import Lock
 import shutil
 import tempfile
 import time
 import traceback
+from collections import OrderedDict
 from copy import deepcopy
 from datetime import datetime
 from functools import wraps
-from threading import RLock
+from threading import Lock, RLock
 
 from ..context import FLAGS
 from ..domain import history as history_domain
@@ -48,8 +48,8 @@ from ..state.config import (
     save_config_file,
 )
 from ..state.io import atomic_write_json, write_private_text
-from .reporting import debug_warn, warn
 from .diagnostics import append_rotating_text, get_log_paths
+from .reporting import debug_warn, warn
 
 # ---------------------------------------------------------------------------
 # Runtime mode + injected upper-layer helpers
@@ -99,6 +99,9 @@ _search_history_cache = None  # search history
 _incognito_cache_dir = None
 _incognito_history_allowed = False
 _history_lock = RLock()
+_progress_cache = OrderedDict()
+_progress_cache_lock = Lock()
+_progress_snapshot = None
 
 
 def _history_transaction(function):
@@ -122,11 +125,14 @@ def is_incognito_history_allowed() -> bool:
 
 def reset_caches():
     """Drop every in-memory cache (tests; also safe after path changes)."""
-    global _prefs_cache, _history_cache, _search_history_cache, _incognito_history_allowed
+    global _prefs_cache, _history_cache, _search_history_cache, _incognito_history_allowed, _progress_snapshot
     _prefs_cache = None
     _history_cache = None
     _search_history_cache = None
     _incognito_history_allowed = False
+    with _progress_cache_lock:
+        _progress_snapshot = None
+        _progress_cache.clear()
 
 
 # ---------------------------------------------------------------------------
@@ -339,8 +345,9 @@ def _owned_title_preferences(show_id, provider_id, fields, owner_key, *,
                              preferences=None, history_entries=None, persist=True):
     """Adopt legacy fields once, only with one exact, consistent history owner."""
     from copy import deepcopy
-    from ..provider_manifest import _PROVIDER_ALIASES
+
     from ..domain.titles import title_provider_key
+    from ..provider_manifest import _PROVIDER_ALIASES
 
     prefs = load_prefs() if preferences is None else preferences
     if not provider_id:
@@ -644,11 +651,35 @@ def get_history_entry(show, ttype="sub", *, history_entries=None):
 
 
 def get_local_progress(show, ttype="sub", *, history_entries=None):
-    return history_domain.local_progress(
-        load_history() if history_entries is None else history_entries,
-        show,
-        ttype,
-    )
+    global _progress_snapshot
+    if history_entries is not None:
+        return history_domain.local_progress(history_entries, show, ttype)
+    source = _history_cache
+    if source is None or not show:
+        return history_domain.local_progress(load_history() if source is None else source, show, ttype)
+    # Cache only against our immutable, copy-on-write published history. Caller
+    # lists remain uncached, and nested title/catalog changes invalidate a hit.
+    key = (id(show), ttype)
+    with _progress_cache_lock:
+        if _progress_snapshot is not source:
+            _progress_snapshot = source
+            _progress_cache.clear()
+        cached = _progress_cache.get(key)
+        if cached is not None and cached[0] is show and cached[1] == show:
+            _progress_cache.move_to_end(key)
+            return cached[2]
+    try:
+        snapshot = deepcopy(show)
+    except (TypeError, ValueError):
+        return history_domain.local_progress(source, show, ttype)
+    value = history_domain.local_progress(source, snapshot, ttype)
+    with _progress_cache_lock:
+        if _progress_snapshot is source:
+            _progress_cache[key] = (show, snapshot, value)
+            _progress_cache.move_to_end(key)
+            while len(_progress_cache) > 128:
+                _progress_cache.popitem(last=False)
+    return value
 
 
 def get_local_episode_label(show, ttype="sub", *, history_entries=None):
@@ -901,6 +932,7 @@ def save_refreshed_history(history):
 @_history_transaction
 def patch_history_entry_show(show_id, ttype, updated_show, *, fields=None):
     from copy import deepcopy
+
     from ..domain.titles import title_provider_key
 
     if not show_id:
@@ -1520,6 +1552,7 @@ def _latest_watched_episode(watched):
     if not watched:
         return "0"
     import decimal
+
     from media_cli.domain.episodes import clean_episode_identifier, parse_episode_dual_numbers
 
     def score(value):
@@ -1630,10 +1663,12 @@ def find_offline_file_for_episode(
     """Find local media; cleanup can restrict lookup to a shared registry snapshot."""
     if not show_title or episode is None:
         return None
-    from ..media.download import sanitize_filename
     from ..domain.episodes import episode_index_for_id
+    from ..media.download import sanitize_filename
     from ..media.episode_identity import (
-        download_identity_conflicts, find_matching_episode_identity, read_episode_identity,
+        download_identity_conflicts,
+        find_matching_episode_identity,
+        read_episode_identity,
     )
 
     cfg = cfg or load_config()

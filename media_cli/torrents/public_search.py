@@ -4,6 +4,7 @@ from ..core.workers import DaemonExecutor
 from html.parser import HTMLParser
 import logging
 import re
+from time import monotonic
 from urllib.parse import quote, parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
@@ -71,10 +72,32 @@ def parse_knaben(html):
 
 
 def fetch_knaben(query, limit, offset):
-    request = Request('https://knaben.org/search/' + quote(query, safe='') + '/0/1/seeders',
-                      headers={'User-Agent': 'Mozilla/5.0 Anyplay'})
-    with urlopen(request, timeout=20) as response:
-        return parse_knaben(response.read(8 * 1024 * 1024).decode('utf-8', errors='replace'))[:limit]
+    limit, offset = max(1, limit), max(0, offset)
+    results, seen = [], set()
+    deadline = monotonic() + 20
+    # Bound requests even for an excessive configured limit or a broken pager.
+    for page in range(1, 6):
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            break
+        request = Request('https://knaben.org/search/' + quote(query, safe='') + f'/0/{page}/seeders',
+                          headers={'User-Agent': 'Mozilla/5.0 Anyplay'})
+        try:
+            with urlopen(request, timeout=remaining) as response:
+                batch = parse_knaben(response.read(8 * 1024 * 1024).decode('utf-8', errors='replace'))
+        except Exception:
+            if not results:
+                raise
+            _log.warning('Knaben page %s unavailable; keeping earlier results', page)
+            break
+        fresh = [item for item in batch if item.infohash not in seen]
+        for item in fresh:
+            if item.infohash not in seen:
+                seen.add(item.infohash)
+                results.append(item)
+        if not fresh or len(results) >= offset + limit:
+            break
+    return results[offset:offset + limit]
 
 
 def parse_yts(data):

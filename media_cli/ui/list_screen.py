@@ -1,11 +1,11 @@
 """Shared fixed header, anchored rows, selection information and status layout."""
 from dataclasses import dataclass
 
-from ..core.terminal import display_width, sanitize_terminal_text, sanitize_input_text, truncate_display
+from ..core.terminal import display_width, sanitize_input_text, sanitize_terminal_text, truncate_display
 from ..state.theme import MINT_SCREEN_THEME
 from .covers import compact_cover, info_cover_size, placeholder_cover, poster_symbol_lines, poster_uses_native_protocol
-from .screen_chrome import RESET, role_prefix, shortcut_footer, screen_header, place_footer
 from .row_text import render_row_text
+from .screen_chrome import RESET, place_footer, role_prefix, screen_header, shortcut_footer
 from .styled_text import StyledText, TextRun, render_styled_text
 
 
@@ -34,7 +34,7 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
                       placeholder="Filter…", cursor_visible=True, completion="", poster=None, reserve_cover=False, summary_context="", status_priority=False, summary_noun="results", empty="No matching results", theme=MINT_SCREEN_THEME, tabs=None, columns_header="", show_empty_info=False):
     lines = [""] * max(1, height)
     if state.filtering and ':' not in placeholder:
-        from .smart_filter import filter_placeholder, filter_hint, field_completion
+        from .smart_filter import field_completion, filter_hint, filter_placeholder
         schema = state.filter_schema
         placeholder = filter_placeholder(schema)
         if not completion and state.cursor == len(state.query):
@@ -86,7 +86,8 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
         summary_line += style("muted") + " · " + RESET
         summary_line += render_styled_text(styled_context, width=max(1, limit-summary_width-3), theme=theme) if styled_context else style("muted") + context + RESET
     put(2, summary_line)
-    from .selection_style import configured_style, pointer as selection_pointer, selector, paint_selection
+    from .selection_style import configured_style, paint_selection, selector
+    from .selection_style import pointer as selection_pointer
     selection_style = configured_style()
     gutter = display_width(selection_pointer(selection_style))
     if not state.bottom:
@@ -124,7 +125,13 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
         else:
             for offset, line in enumerate(poster_symbol_lines(poster, poster_height, width)):
                 put(poster_row + offset, truncate_display(line, poster_width))
-    name_width = max((display_width(sanitize_terminal_text(meta.get("name", key))) for key, meta in state.entries), default=0)
+    # Only legacy aligned hints need the full-list name width. Tables and inline
+    # hints must not measure every off-screen title on each arrow repeat.
+    aligned_hints = any(state.entries[index][1].get("hint") and
+                        not state.entries[index][1].get("inline_hint") and
+                        not state.entries[index][1].get("heading") for index in shown)
+    name_width = (max((display_width(sanitize_terminal_text(meta.get("name", key)))
+                       for key, meta in state.entries), default=0) if aligned_hints else 0)
     for offset, index in enumerate(shown):
         key, meta = state.entries[index]
         indentation = min(max(0, meta.get("indentation", 0)), max(0, limit - gutter - 1))
@@ -140,7 +147,8 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
         renderer = meta.get("render_name")
         rendered = renderer(index == state.selected and theme.row_selected != theme.row_normal, max(1, limit - gutter - indentation)) if callable(renderer) else None
         name_text = (style("success") + meta["prefix"] + RESET if meta.get("prefix") else "") + (rendered if rendered is not None else render_row_text(StyledText((TextRun(name, name_role),)), columns=max(1, limit - gutter), query=state.query, theme=theme))
-        padding = " " if meta.get("inline_hint") else " " * max(2, name_width - display_width(name) + 2)
+        padding = (" " if meta.get("inline_hint") else
+                   " " * max(2, name_width - display_width(name) + 2)) if hint else ""
         if index == state.selected and selection_style in {'arrow-accent', 'bar-accent'}:
             name_text = paint_selection(name_text, limit - gutter, theme, selection_style)
         row = RESET + " " * indentation + pointer + name_text + RESET
@@ -151,14 +159,26 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
             row += hint_text
             if has_background:
                 table_style = 'solid' if selection_style.startswith('fade') else selection_style
-                row = paint_selection(row, limit, theme, table_style)
+                row = paint_selection(row, limit, theme, table_style, full_width=True)
         else:
             # Supporting hints stay on the normal canvas with their muted color.
             if has_background:
                 row = paint_selection(row, limit, theme, selection_style)
             row += hint_text
         put(rows_top + offset, row)
-    put(info_start, style("separator") + "─" * limit + RESET)
+    divider = style("separator") + "─" * limit + RESET
+    ordered = [index for index in visible if not state.entries[index][1].get("disabled")
+               and not state.entries[index][1].get("heading")]
+    if state.selected in ordered:
+        position = f"{ordered.index(state.selected) + 1}/{len(ordered)}"
+        label = "Selected " + position
+        if display_width(label) > limit:
+            label = position
+        used = min(limit, display_width(label))
+        gap = " " if used < limit else ""
+        divider = style("screen.position") + truncate_display(label, limit) + RESET + gap
+        divider += style("separator") + "─" * max(0, limit - used - len(gap)) + RESET
+    put(info_start, divider)
     if has_info:
         for offset, line in enumerate(info[:info_count]):
             indent = poster_width + 1 if poster_height else 0

@@ -54,7 +54,7 @@ def selector(style, theme):
     return theme.prefix(theme.prompt) + fill + pointer(style) + theme.reset
 
 
-def paint_selection(text, width, theme, style=None):
+def paint_selection(text, width, theme, style=None, *, full_width=False):
     style = normalize_style(style or configured_style())
     if style in {'arrow', 'bar'}:
         return text
@@ -74,7 +74,7 @@ def paint_selection(text, width, theme, style=None):
     text = ''.join(tokens)
     text_width = display_width(strip_ansi(text))
     # Give fades a 10% tail after the label; solid fills remain text-sized.
-    highlight_width = (text_width * 11 + 9) // 10 if style.startswith('fade') else text_width
+    highlight_width = width if full_width else (text_width * 11 + 9) // 10 if style.startswith('fade') else text_width
     width = max(1, min(width, highlight_width))
     from . import terminal_background
     endpoint = rgb(theme.background) or terminal_background.background

@@ -42,6 +42,30 @@ def install_provider(monkeypatch, fetch=None):
     )
 
 
+@pytest.mark.parametrize('provider, configured, expected', [
+    ('torrent', 30, 70), ('torrent', 120, 120), ('allanime', 30, 30),
+])
+def test_catalog_wait_budget_covers_torrent_metadata_helper(monkeypatch, provider, configured, expected):
+    from media_cli.torrents.metadata import CATALOG_TIMEOUT, METADATA_TIMEOUT, HELPER_TIMEOUT_GRACE
+    assert CATALOG_TIMEOUT > METADATA_TIMEOUT + HELPER_TIMEOUT_GRACE
+    install_provider(monkeypatch)
+    monkeypatch.setattr('media_cli.services.browser_access.integration.browser_task_options',
+                        lambda _provider: (configured, ''))
+    original_result, waits = Future.result, []
+    def result(future, timeout=None):
+        if timeout is not None:
+            waits.append(timeout)
+            # Simulate metadata arriving after the old HTTP-only deadline.
+            if provider == 'torrent' and timeout < CATALOG_TIMEOUT:
+                raise TimeoutError()
+        return original_result(future, 2)
+    monkeypatch.setattr(Future, 'result', result)
+    show = make_show(_provider=provider, _id='a'*40)
+    assert catalog.ensure_episode_ids(show, 'sub') == ['1', '2']
+    assert waits == [expected]
+    assert show['_episode_catalog_state'] == 'loaded'
+
+
 def test_timed_out_fetch_cannot_later_mutate_source(monkeypatch):
     started, release, finished = Event(), Event(), Event()
     show = make_show(

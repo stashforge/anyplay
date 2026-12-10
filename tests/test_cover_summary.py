@@ -58,7 +58,7 @@ def test_semantic_fields_pack_to_width_without_losing_values(width):
 
 def test_metadata_uses_status_labels_values_and_rating_theme_roles():
     from media_cli.ui.cover_summary import metadata_lines
-    from media_cli.ui.cover_summary import REFERENCE_THEME as theme
+    from media_cli.state.theme import MINT_SCREEN_THEME as theme
     def prefix(role):
         return theme.prefix(theme.resolve_style(role))
     rows = metadata_lines(dict(status='AIRING', episodeCount=30, score=6.5), width=80)
@@ -118,12 +118,12 @@ def test_additive_enrichment_fills_date_precision_and_title_fields():
     assert merge_date_precision({'year':2025}, {'year':2026,'month':4}) == {'year':2025}
 
 
-def test_reference_palette_is_local_and_does_not_change_application_theme():
-    from media_cli.ui.cover_summary import metadata_lines, REFERENCE_THEME
+def test_shared_summary_palette_uses_semantic_theme_roles():
+    from media_cli.ui.cover_summary import metadata_lines
     from media_cli.state.theme import MINT_SCREEN_THEME
-    assert REFERENCE_THEME.resolve_style('library.airing').foreground == (132, 199, 231)
-    assert REFERENCE_THEME.resolve_style('metadata.rating').foreground == (226, 197, 127)
-    assert MINT_SCREEN_THEME.resolve_style('library.airing').foreground == 117
+    assert MINT_SCREEN_THEME.resolve_style('library.airing').foreground == (132, 199, 231)
+    assert MINT_SCREEN_THEME.resolve_style('metadata.rating').foreground == (226, 197, 127)
+    assert MINT_SCREEN_THEME.resolve_style('library.value').foreground == (200, 200, 200)
     rows = metadata_lines({'availableEpisodes':{'sub':193}})
     assert '193/- episodes available' in strip_ansi(' '.join(rows))
 

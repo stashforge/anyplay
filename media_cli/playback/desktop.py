@@ -347,6 +347,10 @@ def play_desktop(
             }
             update_stream_info(stream_info)
             load_serial = getattr(ipc_player, '_load_serial', None)
+            if prepared_torrent is not None:
+                bind = getattr(getattr(prepared_torrent, 'runtime', None), 'bind_player', None)
+                if bind is not None:
+                    bind(ipc_player)
 
             def poll_subtitles():
                 tracks = subtitle_job.poll()

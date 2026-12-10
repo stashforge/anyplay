@@ -3,12 +3,12 @@ import logging
 import time
 from contextlib import contextmanager
 
-from .input_result import KeyResult
-from .list_selection import ListSelection
-from .list_screen import list_screen_frame
-from .screen_chrome import RESET, role_prefix, run_framed_screen, ScreenTransition, list_header_context
 from ..state.theme import MINT_SCREEN_THEME
+from .input_result import KeyResult
+from .list_screen import list_screen_frame
+from .list_selection import ListSelection
 from .picker_dispatch import RendererUnavailable
+from .screen_chrome import RESET, ScreenTransition, list_header_context, role_prefix, run_framed_screen
 
 
 class _Transition(ScreenTransition):
@@ -56,6 +56,7 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
     if render_label is not None:
         for i, (_key, meta) in enumerate(rows.entries):
             meta["render_name"] = lambda selected, width, index=i: render_label(index, rows.query, selected, width)
+    navigation_until = 0.0
     @contextmanager
     def phase(name):
         started = time.perf_counter()
@@ -68,7 +69,7 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
 
     def render(width, height, _elapsed):
         live = hooks.get("live_fn")
-        if live:
+        if live and time.monotonic() >= navigation_until:
             with phase("refresh-callback"):
                 live(rows.query)
         if hooks.get("exit_fn") and hooks["exit_fn"]():
@@ -121,6 +122,8 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
             table, cells = table_fn(width)
             for i, (_key, meta) in enumerate(rows.entries):
                 if i < len(cells):
+                    if cells[i].get("_prefix_in_title"):
+                        meta["prefix"] = ""
                     meta["render_name"] = lambda _focus, _space, i=i: table.render(cells[i], theme=theme, query=paint_query)
             columns_header = table.render({}, theme=theme, header=True)
         summary_fn = presentation.get("summary_fn")
@@ -141,10 +144,17 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
                                      placeholder=hooks.get("filter_placeholder") or presentation.get("placeholder", "Filter actions…"), empty=presentation.get("empty", "No matching actions"),
                                      shortcuts=shortcuts, theme=theme)
     def key(key):
+        nonlocal navigation_until
         rows.selection_intent.observe(key, editing=rows.filtering)
+        pending_input = bool(hooks.get("input_pending_fn") and hooks["input_pending_fn"]())
+        moving = key in ("UP", "DOWN", "PAGE_UP", "PAGE_DOWN") or (
+            not rows.filtering and key in ("HOME", "END"))
+        # Keep expensive ready-result processing out of the held-arrow path.
+        # Workers continue; accept their results after a brief navigation pause.
+        navigation_until = time.monotonic() + .15 if moving and not pending_input else 0.0
         if key in ("CTRL_C", "EOF", ""):
             return -5
-        if hooks.get("input_pending_fn") and hooks["input_pending_fn"]():
+        if pending_input:
             handled = hooks["key_fn"](key, rows.selected) if hooks.get("key_fn") else False
             return -6 if handled and handled is not KeyResult.CONSUMED else None
         if rows.filtering and key in presentation.get("filter_passthrough", ()):

@@ -22,7 +22,8 @@ def test_torrent_file_view_inherits_five_release_lines_without_episode_metadata(
     view=build_episode_menu_view(show(),[EpisodeMenuOption('2',FIRST)],view_id='files',image_key='batch',ttype='sub')
     assert view.prompt == 'Select file' and view.screen_title.endswith('Files')
     assert view.image is None and len(view.info_lines)==5
-    assert 'trust unknown' in view.info_lines[1].text
+    assert 'trust unknown' not in ' '.join(line.text for line in view.info_lines)
+    assert 'Source ' in view.info_lines[3].text
     assert not any('EP 1' in line.text or 'GiB' in line.text for line in view.info_lines)
 
 

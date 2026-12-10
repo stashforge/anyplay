@@ -10,6 +10,33 @@ from media_cli.ui.transition import PreparationCancelled
 from media_cli.ui.view_session import UiEvent
 
 
+def test_loading_spinner_updates_keep_picker_version_and_navigation_state():
+    from media_cli.ui.view_session import UpdateFooter, ReplaceView
+    tick = [0]
+    options = [DetailsMenuOption('PLAY', 'Play'), DetailsMenuOption('PROGRESS', 'Progress')]
+    ui = UiState(ui_show_ctx={'_id': 'one', 'name': 'Example'})
+    def read():
+        return build_details_menu_view(
+            ui.ui_show_ctx, options, view_id='details:example:one', image_key='example:one',
+            ttype='sub', loading_message='Loading episodes…', loading_indicator=str(tick[0]),
+        )
+    control = DetailsMenuController(ui=ui, read_view=read, switch_translation=lambda: None,
+                                    information=lambda: None)
+    control.session.position.selected_id = 'action:PROGRESS'
+    control.session.position.query = 'pro'
+    version = control.session.version
+    for number in range(1, 25):
+        tick[0] = number
+        commands = control.updates(force=True)
+        assert len(commands) == 1 and isinstance(commands[0], UpdateFooter)
+        control.session.apply(commands[0])
+        assert control.session.version == version
+        assert control.session.position.selected_id == 'action:PROGRESS'
+        assert control.session.position.query == 'pro'
+    options.insert(0, DetailsMenuOption('CONTINUE', 'Continue'))
+    assert isinstance(control.updates(force=True)[0], ReplaceView)
+
+
 @pytest.fixture(autouse=True)
 def metadata(monkeypatch):
     monkeypatch.setattr("media_cli.core.network.is_confirmed_offline", lambda: False)

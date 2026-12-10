@@ -209,10 +209,10 @@ def test_information_values_inherit_terminal_foreground_and_roles():
     from media_cli.state.theme import MINT_SCREEN_THEME
     show = {"_id": "roles", "name": "Example", "status": "FINISHED", "type": "TV", "genres": ["Action", "Fantasy"], "_local_progress": 2}
     lines = library_info_lines(show, "sub", 100)
-    assert "\033[38;2;200;200;200mFINISHED" in lines[2]
+    assert "\033[38;5;114mFINISHED" in lines[2]
     assert "\033[38;2;135;135;135m · " in lines[2]
-    assert MINT_SCREEN_THEME.resolve_style("library.value").foreground is None
-    assert MINT_SCREEN_THEME.resolve_style("library.genre").foreground is None
+    assert MINT_SCREEN_THEME.resolve_style("library.value").foreground == (200, 200, 200)
+    assert MINT_SCREEN_THEME.resolve_style("library.genre").foreground == (200, 200, 200)
     assert "\033[38;2;135;135;135m · " in lines[3]
     assert "\033[38;5;245mAction" not in lines[3]
 

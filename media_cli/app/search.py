@@ -10,14 +10,13 @@ import threading
 import time
 from concurrent.futures import as_completed
 from copy import deepcopy
-from dataclasses import replace
-from .loading_messages import catalog_loading_message
-
-from ..core.workers import DaemonExecutor
 from typing import TYPE_CHECKING, Any
 
 from media_cli import app_core
 from media_cli.ui.picker import tui_pick
+
+from ..core.workers import DaemonExecutor
+from .loading_messages import catalog_loading_message
 
 if TYPE_CHECKING:
     from ..context import CliFlags, MachineState, UiState
@@ -26,17 +25,17 @@ from ..domain import history as history_domain
 from ..domain.episodes import episode_id_at, episode_index_for_id
 from ..domain.titles import get_show_display_title
 from ..ui import picker as _picker_mod
-from ..ui.help import search_input_help
 from ..ui.actions import ActionBindings
 from ..ui.background_loading import BackgroundLoadingStatus
+from ..ui.help import search_input_help
 from ..ui.loading_model import LoadingInteraction, LoadingOwner, LoadingPlacement, LoadingTaskSpec
 from ..ui.spinner import spinner_from_config
 from ..ui.transition import call_on_ui_thread
 from . import playback as playback_mod
-from .search_results_controller import run_search_results
-from .history_refresh_handoff import HistoryRefreshInbox, merge_history_refresh
 from .history_diagnostics import HistoryDiagnostics
 from .history_menu_view import HISTORY_MODES, HistoryEntryReference, build_history_view
+from .history_refresh_handoff import HistoryRefreshInbox, merge_history_refresh
+from .search_results_controller import run_search_results
 
 # ---------------------------------------------------------------------------
 # Colors
@@ -146,8 +145,10 @@ def handle_history_state(
         app_core.warn("Watch history is empty.")
         return "QUIT"
     diagnostics = HistoryDiagnostics()
+    from .history_persistence import HistoryWriter
+    history_writer = HistoryWriter(app_core.patch_history_entries_state)
+    from ..core.storage import load_downloads_db, load_prefs
     from .history_activity import history_activity
-    from ..core.storage import load_prefs, load_downloads_db
     activity = history_activity(hist, load_prefs(), load_downloads_db(), now=time.time())
 
     history_loading = BackgroundLoadingStatus(
@@ -244,7 +245,7 @@ def handle_history_state(
         if refreshed_entries:
             try:
                 with diagnostics.phase('persist'):
-                    app_core.patch_history_entries_state(refreshed_entries)
+                    history_writer.submit(refreshed_entries)
             except Exception:
                 logging.getLogger(__name__).debug("History refresh batch save failed", exc_info=True)
         completed_keys = set()
@@ -416,6 +417,7 @@ def handle_history_state(
             selected_history_episode_ids[reference] = list(ready_episode_ids(entry.get('show', {}), selected_ttype))
             return True
         from copy import deepcopy
+
         from ..ui.transition import PreparationCancelled
 
         detached = deepcopy(entry)
@@ -446,7 +448,7 @@ def handle_history_state(
                     show_cover=flags.show_image,
                     activity=activity,
                 )
-        return (replace(history_base_view, footer_statuses=(status,))
+        return (history_base_view.with_footer_statuses((status,))
                 if status is not None else history_base_view)
     def _show_history_information(reference):
         nonlocal history_base_view
@@ -493,6 +495,7 @@ def handle_history_state(
             history_loading.read(False)
 
         call_on_ui_thread(close_refreshes)
+        history_writer.close()
     if outcome is None:
         return "HISTORY"
     if outcome.kind == "quit":
@@ -649,8 +652,8 @@ def handle_search_state(
             ui.ui_ttype_ctx = ttype
             ui.hovered_show_obj = s
             return True
-        from .details_preparation import prepare_details_transition, commit_details_transition
         from ..ui.transition import PreparationCancelled
+        from .details_preparation import commit_details_transition, prepare_details_transition
         try:
             prepared = app_core.with_loading(
                 catalog_loading_message(s, ttype), prepare_details_transition, s, ttype

@@ -2,8 +2,31 @@
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 import time
+import json
+import subprocess
+import sys
+import atexit
+from threading import Lock
 
 from .runtime import import_libtorrent, _wait_for_metadata, VIDEO_EXTS
+
+METADATA_TIMEOUT = 60
+HELPER_TIMEOUT_GRACE = 5
+# Allow process cleanup and catalog result publication after peer discovery.
+CATALOG_TIMEOUT = METADATA_TIMEOUT + HELPER_TIMEOUT_GRACE + 5
+
+_helpers = set()
+_helpers_lock = Lock()
+
+
+def _stop_helpers():
+    with _helpers_lock:
+        for process in tuple(_helpers):
+            if process.poll() is None:
+                process.kill()
+
+
+atexit.register(_stop_helpers)
 
 
 def video_inventory(info):
@@ -21,7 +44,55 @@ def video_inventory(info):
     return tuple(result)
 
 
-def fetch_video_inventory(magnet, *, lt_module=None, timeout=60, cancel_check=None):
+def fetch_video_inventory(magnet, *, lt_module=None, timeout=METADATA_TIMEOUT, cancel_check=None):
+    if lt_module is None:
+        return _isolated_inventory(magnet, timeout=timeout, cancel_check=cancel_check)
+    return _native_inventory(magnet, lt_module=lt_module, timeout=timeout, cancel_check=cancel_check)
+
+
+def _isolated_inventory(magnet, *, timeout, cancel_check):
+    """Native bindings may hold the GIL during session work and teardown."""
+    from .runtime import TorrentCancelled
+    if cancel_check and cancel_check():
+        raise TorrentCancelled('Torrent metadata lookup cancelled')
+    process = subprocess.Popen(
+        [sys.executable, '-m', 'media_cli.torrents.metadata_worker'],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    with _helpers_lock:
+        _helpers.add(process)
+    deadline = time.monotonic() + timeout + HELPER_TIMEOUT_GRACE
+    payload = json.dumps({'magnet': magnet, 'timeout': timeout})
+    try:
+        while True:
+            if cancel_check and cancel_check():
+                raise TorrentCancelled('Torrent metadata lookup cancelled')
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('Torrent metadata lookup timed out')
+            try:
+                output, _stderr = process.communicate(input=payload, timeout=min(.1, remaining))
+                break
+            except subprocess.TimeoutExpired:
+                payload = None
+        try:
+            result = json.loads(output)
+        except (ValueError, TypeError) as error:
+            raise RuntimeError('Torrent metadata helper failed to return its file list') from error
+        if not isinstance(result, dict):
+            raise RuntimeError('Torrent metadata helper returned an invalid response')
+        if process.returncode or 'error' in result:
+            raise RuntimeError(result.get('error') or 'Torrent metadata helper failed')
+        return tuple(result['files'])
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.communicate()
+        with _helpers_lock:
+            _helpers.discard(process)
+
+
+def _native_inventory(magnet, *, lt_module=None, timeout=METADATA_TIMEOUT, cancel_check=None):
     lt = lt_module or import_libtorrent()
     # Fail closed on bindings too old to prevent payload requests during preview.
     upload_mode = getattr(lt.torrent_flags, 'upload_mode', None)
@@ -41,7 +112,7 @@ def fetch_video_inventory(magnet, *, lt_module=None, timeout=60, cancel_check=No
             params.flags &= ~(auto | paused)
             handle = session.add_torrent(params)
             _wait_for_metadata(handle, timeout=timeout, sleep=time.sleep,
-                               cancel_check=cancel_check)
+                               cancel_check=cancel_check, poll_seconds=.2)
             return video_inventory(handle.torrent_file())
         finally:
             if handle is not None:

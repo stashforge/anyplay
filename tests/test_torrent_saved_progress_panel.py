@@ -18,7 +18,7 @@ def plain(lines):
 def test_prepared_details_progress_uses_same_compact_stats_as_history():
     text = plain(information_content(show(4)))
     assert 'Watched 4' in text
-    assert 'S 22 · L 3' in text
+    assert 'Seeds 22 · Leechers 3' in text
 
 
 def test_search_panel_reads_current_saved_progress_for_requested_translation(monkeypatch):

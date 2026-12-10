@@ -74,7 +74,8 @@ class PosterManager:
             status = self.footer_status(show, persistent=persistent) if default_text.include_cover_status else None
             if status is not None and not any(existing.message == status.message for existing in default_text.statuses):
                 default_text = replace(default_text, statuses=default_text.statuses + (status,))
-            return render_footer(default_text, width)
+            from .display import _spinner_style
+            return render_footer(default_text, width, spinner_style=_spinner_style)
 
         # Remaining string callers are a compatibility boundary only.
         default_line = render_legacy_footer(default_text, width)

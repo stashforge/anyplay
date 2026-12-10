@@ -44,6 +44,9 @@ class TorrentRuntimeConfig:
     stalled_min_ready_mb: float = 2.0
     start_on_stall: bool = False
     no_swarm_timeout: float = 60.0
+    rewind_seconds: int = 600
+    rewind_mb: int = 1024
+    ahead_mb: int = 128
 
 
 @dataclass
@@ -256,12 +259,13 @@ def _wait_for_metadata(
     sleep: Callable[[float], None],
     progress_callback: ProgressCallback | None = None,
     cancel_check: CancelCheck | None = None,
+    poll_seconds: float = 2,
 ) -> None:
     deadline = time.monotonic() + max(0, timeout)
     while not has_metadata(handle) and time.monotonic() < deadline:
         _raise_if_cancelled(cancel_check)
         _emit(progress_callback, _status_line("fetching metadata", handle))
-        _interruptible_sleep(2, sleep, cancel_check)
+        _interruptible_sleep(poll_seconds, sleep, cancel_check)
     _raise_if_cancelled(cancel_check)
     if not has_metadata(handle):
         raise RuntimeError("torrent metadata timeout")
@@ -332,6 +336,9 @@ def prepare_torrent_stream(
         raise ValueError("stream is not a torrent magnet")
 
     _raise_if_cancelled(cancel_check)
+    if lt_module is None:
+        from .rolling_stream import prepare_rolling_stream
+        return prepare_rolling_stream(stream, cfg, progress_callback=progress_callback, cancel_check=cancel_check)
     lt = lt_module or import_libtorrent()
     cache_dir = _make_cache_dir(cfg)
     try:

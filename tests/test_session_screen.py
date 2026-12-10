@@ -207,3 +207,27 @@ def test_information_cache_reuses_footer_updates_and_invalidates_content_width(m
     monkeypatch.setattr(session_screen, 'action_picker', picker)
     session_screen.session_screen_picker(CliFlags(), UiState(), 'Test', ['Title'],
                                        session=session, view_presentation=presentation)
+
+
+def test_history_table_filter_resize_and_selection_keep_identity(tmp_path):
+    script = '''
+from media_cli.app.history_menu_view import build_history_view
+entries = [dict(show=dict(_id=identity,_provider='example',name=name,status='FINISHED',
+    episodeCount=12,availableEpisodes={'sub':12},_local_progress=3,airedStart='2020-04-03'),
+    translation_type='sub',has_new_release=index==0)
+    for index,(identity,name) in enumerate((('one','First anime'),('two','Second anime')))]
+view = build_history_view(entries,mode='All',total_count=2,show_cover=False)
+session = ViewSession(view,lambda event: ExitSession(event.item_id) if event.kind=='select' else None)
+finish(run_view_session(flags,ui,session,poster_manager=manager))
+'''
+    with Terminal(tmp_path, script, columns=120) as terminal:
+        terminal.until(b'Available')
+        terminal.until(b'Status')
+        narrow = terminal.resize(35,60)
+        from media_cli.core.terminal import strip_ansi
+        text = strip_ansi(narrow.decode())
+        assert 'Watched' in text
+        assert 'Available' in text
+        import os
+        os.write(terminal.master,b'/Second\r')
+        assert terminal.result() == 'history:example:two:sub'

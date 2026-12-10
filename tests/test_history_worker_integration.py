@@ -18,7 +18,7 @@ from media_cli.ui.transition import call_on_ui_thread, run_preparation
 def test_background_refresh_does_not_touch_rows_until_owner_drain(monkeypatch, failing_neighbor, through_preparation, shared_poll):
     from media_cli.app import history_menu_controller
 
-    owner, done = get_ident(), Event()
+    owner, done, saved = get_ident(), Event(), Event()
     stored = [dict(show=dict(_id="one", _provider="example", name="Example", availableEpisodes={"sub": 10}),
                    translation_type="sub", episode="9", progress=9)]
     if failing_neighbor:
@@ -65,6 +65,7 @@ def test_background_refresh_does_not_touch_rows_until_owner_drain(monkeypatch, f
     def persist_batch(entries):
         writes.append(get_ident())
         persisted.extend(deepcopy(entries))
+        saved.set()
 
     monkeypatch.setattr(search.app_core, "patch_history_entries_state", persist_batch, raising=False)
 
@@ -100,7 +101,9 @@ def test_background_refresh_does_not_touch_rows_until_owner_drain(monkeypatch, f
             hooks["tick_fn"]()
         assert live["availableEpisodes"]["sub"] == 11
         assert live["_episode_ids"][-1] == "11"
-        assert writes and all(thread == owner for thread in writes + rebuilds)
+        assert saved.wait(2)
+        assert writes and all(thread != owner for thread in writes)
+        assert all(thread == owner for thread in rebuilds)
         assert len(writes) == 1, "One UI drain must persist accepted refreshes as one batch"
         accepted = next(entry for entry in persisted if entry["show"]["_id"] == "one")
         assert accepted["episode"] == "11"

@@ -290,3 +290,13 @@ def _background_characters(text):
         else:
             result.extend((char, background) for char in token)
     return result
+
+
+def test_table_fill_reaches_requested_width_but_menu_fill_stays_text_sized(monkeypatch):
+    from media_cli.core.terminal import display_width
+    from media_cli.state.theme import MINT_SCREEN_THEME
+    from media_cli.ui import terminal_background
+    from media_cli.ui.selection_style import paint_selection
+    monkeypatch.setattr(terminal_background, 'background', (33, 33, 33))
+    assert display_width(paint_selection('Airing', 60, MINT_SCREEN_THEME, 'solid', full_width=True)) == 60
+    assert display_width(paint_selection('Airing', 60, MINT_SCREEN_THEME, 'solid')) == 6

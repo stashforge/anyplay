@@ -67,9 +67,9 @@ def test_colored_fragments_keep_spaces_and_summary_omits_empty_sources():
     assert strip_ansi(render_styled_text(value,width=80,theme=MINT_SCREEN_THEME)) == 'S 22   L 3'
     show = {'name':'Example','_torrent':{'source':'knaben','seeders':50}, '_torrent_sources':{
         'knaben':{'state':'ready','count':50}, 'nyaa':{'state':'ready','count':0}, 'yts':{'state':'failed','count':0}}}
-    assert source_summary([show]).text == '50 knaben'
+    assert source_summary([show]).text == '50 knaben · yts unavailable'
     table, rows = make_table([show],80)
-    assert strip_ansi(table.render(rows[0],theme=MINT_SCREEN_THEME)).startswith('● Example')
+    assert strip_ansi(table.render(rows[0],theme=MINT_SCREEN_THEME)).startswith('Example')
 
 
 def test_provider_preserves_swarm_ranking_instead_of_anime_name_sort():
@@ -85,8 +85,8 @@ def test_source_column_caps_long_names_without_truncating_details():
              for source in ('knaben+nyaa+yts', 'knaben', 'nyaa', 'yts', 'longprovider')]
     table, rows = make_table(shows, 100)
     source_index = next(i for i, column in enumerate(table.columns) if column.key == 'source')
-    assert table.widths[source_index] == 6
-    assert [row['source'].text for row in rows] == ['knabe…', 'knaben', 'nyaa', 'yts', 'longp…']
+    assert table.widths[source_index] == 14
+    assert [row['source'] for row in rows] == ['knaben+nyaa+y…', 'knaben', 'nyaa', 'yts', 'longprovider']
     details = '\n'.join(strip_ansi(line) for line in information(shows[0], 120, MINT_SCREEN_THEME))
     assert 'knaben+nyaa+yts' in details
 

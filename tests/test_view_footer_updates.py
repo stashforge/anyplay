@@ -104,6 +104,7 @@ session = ViewSession(ViewSpec('menu', 'Pick',
     details=DetailLines(Content('SELECTED TITLE'), Blank, Blank)),
     lambda event: ExitSession(event.item_id))
 session.position.selected_id = 'two'
+session.frame('menu', session.generation).selection_intent.engaged = True
 ticks, picker_calls = [], []
 started = time.monotonic()
 def updates():

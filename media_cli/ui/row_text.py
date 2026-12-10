@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from dataclasses import replace
+from threading import Lock
 
 from .fuzzy import fuzzy_highlight, fuzzy_match
 from .styled_text import StyledText, TextRun, fit_styled_text
 from .theme import DEFAULT_THEME, Theme
+
+_render_cache = OrderedDict()
+_render_cache_lock = Lock()
 
 
 def plain_row_text(content: str | StyledText) -> str:
@@ -35,6 +40,14 @@ def render_row_text(
         raise TypeError("Row text query requires a string")
     if not isinstance(theme, Theme):
         raise TypeError("Row text theme requires Theme")
+    cacheable = isinstance(content, (str, StyledText)) and len(content.text if isinstance(content, StyledText) else content) <= 2048
+    key = (content, columns, query, selected, id(theme)) if cacheable else None
+    if key is not None:
+        with _render_cache_lock:
+            cached = _render_cache.get(key)
+            if cached is not None:
+                _render_cache.move_to_end(key)
+                return cached[1]
     source = content if isinstance(content, StyledText) else StyledText((TextRun(content, "details"),))
     # Validate roles before clipping so hidden invalid data cannot slip through.
     styles = {run.role: theme.resolve_style(run.role) for run in source.runs}
@@ -52,4 +65,11 @@ def render_row_text(
             match_style=theme.prefix(match_style), reset_style=theme.reset,
         ))
         offset += len(run.text)
-    return "".join(chunks)
+    rendered = "".join(chunks)
+    if key is not None:
+        with _render_cache_lock:
+            # Theme is immutable; retain it to prevent identity-key reuse.
+            _render_cache[key] = (theme, rendered)
+            if len(_render_cache) > 1024:
+                _render_cache.popitem(last=False)
+    return rendered

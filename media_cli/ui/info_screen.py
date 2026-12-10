@@ -120,15 +120,15 @@ def _build_content(show: dict, w: int) -> list[str]:
             seen.add(str(value).strip().casefold())
             alts.append(str(value).strip())
 
-    from .cover_summary import REFERENCE_TITLE, REFERENCE_ALT, REFERENCE_TEXT
+    from .cover_summary import summary_title_prefix
     if romaji:
         for tl in _wrap_title(romaji, w - 2, 2).splitlines():
-            lines.append(f"{REFERENCE_TITLE}{tl}{RESET}")
+            lines.append(f"{summary_title_prefix()}{tl}{RESET}")
     if not english or english.casefold() == romaji.casefold():
         english = "No alternative title"
     if english:
         for tl in _wrap_title(english, w - 2, 99).splitlines():
-            lines.append(f"{REFERENCE_ALT}{tl}{RESET}")
+            lines.append(f'{_style("summary.alternate")}{tl}{RESET}')
     lines.append("")
 
     from .cover_summary import metadata_lines
@@ -136,7 +136,7 @@ def _build_content(show: dict, w: int) -> list[str]:
     genres = genre_text(show)
     if genres != "No genres available":
         lines.append("")
-        lines.extend(f"{REFERENCE_TEXT}{line}{RESET}" for line in _wrap_title(genres, w - 2, 99).splitlines())
+        lines.extend(f'{_style("library.genre")}{line}{RESET}' for line in _wrap_title(genres, w - 2, 99).splitlines())
     lines.append("")
     total_eps = _positive_int(show.get("episodeCount")) or _positive_int(show.get("episodes"))
     # ── AniList tracking ──────────────────────────────────────────────

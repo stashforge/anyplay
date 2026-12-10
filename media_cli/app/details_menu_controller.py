@@ -13,7 +13,7 @@ from ..ui.poster import PosterManager
 from ..ui.transition import PreparationCancelled
 from ..ui.view_model import ViewSpec
 from ..ui.view_picker import run_view_session
-from ..ui.view_session import ExitSession, HandlerResult, ReplaceView, UiCommand, UiEvent, ViewSession
+from ..ui.view_session import ExitSession, HandlerResult, ReplaceView, UiCommand, UiEvent, UpdateFooter, ViewSession
 
 _BUILTIN_ACTIONS = frozenset({"select", "back", "quit", "help", "refresh", "translation", "information",
                               "increase", "decrease"})
@@ -87,7 +87,10 @@ class DetailsMenuController:
         self._validate_handlers(view)
         if view == self._published:
             return ()
+        footer_only = view.with_footer_statuses(self._published.footer_statuses) == self._published
         self._published = view
+        if footer_only:
+            return (UpdateFooter(self.session.current.id, self.session.generation, view.footer_statuses),)
         return (ReplaceView(self.session.current.id, self.session.generation, view),)
 
     def _retain_cover(self) -> None:
@@ -189,10 +192,11 @@ def run_details_menu(
         theme = MINT_SCREEN_THEME
         def status(index, width):
             footer = controller.session.current.footer or Footer()
+            statuses = tuple(controller.session.current.footer_statuses) + tuple(footer.statuses)
             if controller.session.current.image is not None and flags.show_image:
                 from ..ui.display import _poster_footer_line
-                return _poster_footer_line(ui.hovered_show_obj or {}, Footer(statuses=footer.statuses), width)
-            return render_footer(Footer(statuses=footer.statuses, include_cover_status=False), width, theme=theme)
+                return _poster_footer_line(ui.hovered_show_obj or {}, Footer(statuses=statuses), width)
+            return render_footer(Footer(statuses=statuses, include_cover_status=False), width, theme=theme)
         options = dict(presentation, status_fn=status)
         def picker(*args, **kwargs):
             return action_picker(*args, presentation=options, **kwargs)

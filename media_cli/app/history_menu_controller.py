@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Literal
 
 from ..context import CliFlags, UiState
@@ -14,8 +14,8 @@ from ..ui.transition import PreparationCancelled
 from ..ui.view_model import ViewSpec
 from ..ui.view_picker import run_view_session
 from ..ui.view_session import ExitSession, HandlerResult, ReplaceView, UiCommand, UiEvent, UpdateFooter, ViewSession
-from .history_menu_view import HISTORY_FOCUS_DELAY, HistoryEntryReference
 from .history_diagnostics import HistoryDiagnostics
+from .history_menu_view import HISTORY_FOCUS_DELAY, HistoryEntryReference
 
 _ACTIONS = frozenset({"select", "back", "quit", "tab", "help", "information", "refresh_title", "refresh_view", "delete"})
 
@@ -96,7 +96,7 @@ class HistoryMenuController:
                     unchanged = view == self._published
                 if unchanged:
                     return ()
-                footer_only = replace(view, footer_statuses=self._published.footer_statuses) == self._published
+                footer_only = view.with_footer_statuses(self._published.footer_statuses) == self._published
                 if footer_only:
                     self.diagnostics.count('footer_updates')
                     self._published = view

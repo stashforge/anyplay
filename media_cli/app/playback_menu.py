@@ -9,10 +9,7 @@ import threading
 import time
 from typing import Any
 
-from .loading_messages import catalog_loading_message
-
 from .. import app_core
-from ..domain.titles import title_provider_key
 from ..context import CliFlags, MachineState, UiState
 from ..core import streams
 from ..core.terminal import truncate_display as _truncate_display
@@ -26,7 +23,7 @@ from ..domain.episodes import (
     parse_episode_dual_numbers,
     resolve_dual_episode_label,
 )
-from ..domain.titles import get_show_display_title
+from ..domain.titles import get_show_display_title, title_provider_key
 from ..media.urls import open_external_url
 from ..playback.rules import marked_watched_osd, should_clear_query_on_child_left
 from ..ui.actions import ActionBindings
@@ -34,12 +31,12 @@ from ..ui.background_loading import BackgroundLoadingStatus
 from ..ui.help import picker_help
 from ..ui.loading_model import LoadingInteraction, LoadingOwner, LoadingPlacement, LoadingProgress, LoadingTaskSpec
 from ..ui.picker import tui_pick
-from ..ui.picker_state import PickerState
 from ..ui.spinner import spinner_frame, spinner_from_config
 from . import playback as playback_mod
 from .details_menu_controller import run_details_menu
-from .details_menu_view import DetailsMenuOption, build_details_menu_view
+from .details_menu_view import DetailsMenuOption, build_details_menu_view, details_options
 from .footer import context_footer, mode_label, provider_label
+from .loading_messages import catalog_loading_message
 
 _torrent_mirror_augmenting: set[tuple] = set()
 _torrent_mirror_augment_lock = threading.RLock()
@@ -688,6 +685,7 @@ def handle_action_menu_state(
             return
 
         from copy import deepcopy
+
         from .details_preparation import PreparedDetails, commit_details_transition
         original = deepcopy(action_show)
         prepared_show = deepcopy(original)
@@ -770,7 +768,6 @@ def handle_action_menu_state(
         cur_rt = _current_resume_time()
         cur_al_p = action_show.get("_anilist_progress")
         cur_loc_p = action_show.get("_local_progress")
-        _refresh_progress_state()
         cur_watched = _check_watched()
 
         resume_bucket_changed = (
@@ -814,15 +811,15 @@ def handle_action_menu_state(
             "PROGRESS", "STATUS", "RATE", "CHANGE_MATCH", "CHANGE_PROVIDER", "LINK_ANILIST",
             "EPISODES", "ANIME_SONGS", "WATCH_ORDER", "MIRRORS", "DOWNLOAD_MENU", "PLAYBACK_SETTINGS",
         }
-        choices = tuple(
-            DetailsMenuOption(
+        choices = details_options(tuple(
+            (
                 action, label,
                 _action_hints_fn(index) if episode_ids or action in catalog_independent else (
                     ("torrent files are still loading" if action_show.get("_torrent") else "episodes are still loading") if catalog_loading else "load episodes with Retry Episodes"),
-                opens_menu=action in submenu_actions,
+                action in submenu_actions,
             )
             for index, (label, action) in enumerate(zip(opts, acts, strict=True))
-        )
+        ))
         context = tuple(part for part in (
             mode_label(ui, ms), "[Offline]" if app_core.is_confirmed_offline() else "", provider_label(action_show),
         ) if part)
@@ -865,9 +862,9 @@ def handle_action_menu_state(
             app_core.set_action_feedback(action_show, f"Auto-Delete: {status}")
 
         def controls():
-            from .fullscreen_setting import fullscreen_control
             from ..playback.selection import player_setting
             from ..state.config import configured_player
+            from .fullscreen_setting import fullscreen_control
             def player_changed(value):
                 args.player = value
                 app_core.set_action_feedback(action_show, f"Player: {value}")
@@ -1600,7 +1597,6 @@ def handle_browser_play_state(
         app_core.err("No playable URL found for this episode.")
         return "DETAILS"
 
-    from ..media.urls import open_external_url
     if open_external_url(url):
         app_core.set_action_feedback(
             action_show, f"Opened {first_source.get('sourceName', 'browser')} in browser"
@@ -1711,11 +1707,11 @@ def handle_download_menu_state(
         return res
 
     def torrent_chrome(title, *, pick_files=False):
-        from ..ui.torrent_results import information
         from ..state.theme import MINT_SCREEN_THEME
+        from ..ui.torrent_results import information
         def info(index, width):
-            from ..ui.styled_text import StyledText, TextRun, render_styled_text
             from ..core.terminal import sanitize_terminal_text
+            from ..ui.styled_text import StyledText, TextRun, render_styled_text
             lines = list(information(action_show, width, MINT_SCREEN_THEME))
             selected_id = episode_ids[index] if pick_files and 0 <= index < len(episode_ids) else current_ep_id
             filename = playback_mod._display_episode_label(action_show, selected_id, ttype)
@@ -1835,9 +1831,9 @@ def _execute_batch_download(flags, ui, ms, cfg, args, ttype, action_show, queued
     provider_id = title_provider_key(action_show)
 
     if not getattr(args, "no_tui", False) and not getattr(flags, "plain_mode", False) and sys.stdin.isatty() and sys.stdout.isatty():
+        from media_cli.media.download import sanitize_filename
         from media_cli.media.download_worker import DownloadItem, get_global_worker, prepare_download_proxy
         from media_cli.ui.download_manager import run_download_manager
-        from media_cli.media.download import sanitize_filename
 
         safe_title = sanitize_filename(ms.show_title) or ms.show_title
         target_dir = os.path.join(download_dir, safe_title)
@@ -1985,7 +1981,6 @@ def _execute_batch_download(flags, ui, ms, cfg, args, ttype, action_show, queued
                     collect_downloaded_episode_files,
                     register_downloaded_episode_files,
                 )
-
                 from media_cli.media.download import sanitize_filename
                 title = ms.show_title
                 folder_key = sanitize_filename(title) or title

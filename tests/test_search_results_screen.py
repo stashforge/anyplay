@@ -67,13 +67,13 @@ def test_torrent_shared_table_and_source_summary(tmp_path):
     source = script().replace('provider_id="example"', 'provider_id="torrent"').replace(
         'if False:',
         '''for show in shows:
-    show['_torrent'] = dict(source='nyaa', size_bytes=1024**3, seeders=60, leechers=2)
+    show['_torrent'] = dict(source='nyaa', infohash='a'*40, size_bytes=1024**3, seeders=60, leechers=2)
     show['_torrent_sources'] = {'nyaa': {'state': 'ready', 'count': 2}}
 if False:''')
     with Terminal(tmp_path, source) as terminal:
         terminal.until('2 nyaa'.encode())
-        terminal.until(b'prov')
-        terminal.send_after(b'magnet ready', b'\r')
+        terminal.until(b'Quality')
+        terminal.send_after(b'Magnet ready', b'\r')
         assert terminal.result()['selected'] == 'one'
 
 

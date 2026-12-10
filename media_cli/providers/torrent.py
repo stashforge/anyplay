@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from typing import Callable
+from concurrent.futures import Future
+from threading import Lock
 
 from ..torrents import build_torrent_source
 from ..torrents.formatting import human_size
@@ -16,12 +18,16 @@ TorrentSearchFn = Callable[[str], list[TorrentResult]]
 class TorrentProvider:
     id = "torrent"
     audio_mode = "embedded_multi_audio"
+    # Search, catalog and source resolution must share the same file inventory.
+    reuse_session_instance = True
 
     def __init__(self, request_json_fn=None, *, search_fn: TorrentSearchFn | None = None):
         del request_json_fn
         self._search_fn = search_fn
         self._result_cache: dict[str, TorrentResult] = {}
         self._file_cache = {}
+        self._file_jobs = {}
+        self._file_lock = Lock()
         self._query_cache = {}
         if not hasattr(self, "metadata"):
             self.metadata = {}
@@ -177,11 +183,29 @@ class TorrentProvider:
 
     def episode_catalog(self, provider_id: str, ttype: str = "sub") -> dict:
         key = str(provider_id).casefold()
-        if key not in self._file_cache:
+        with self._file_lock:
+            inventory = self._file_cache.get(key)
+            job = self._file_jobs.get(key)
+            owner = inventory is None and job is None
+            if owner:
+                job = self._file_jobs[key] = Future()
+        if owner:
             from ..torrents.metadata import fetch_video_inventory
-            self._file_cache[key] = fetch_video_inventory(self._get_result(provider_id).magnet)
+            try:
+                inventory = fetch_video_inventory(self._get_result(provider_id).magnet)
+                with self._file_lock:
+                    self._file_cache[key] = inventory
+                job.set_result(inventory)
+            except Exception as error:
+                job.set_exception(error)
+                raise
+            finally:
+                with self._file_lock:
+                    self._file_jobs.pop(key, None)
+        elif inventory is None:
+            inventory = job.result()
         episodes = [{"id": str(file["index"] + 1), "label": file["path"].replace("\\", "/").rsplit("/", 1)[-1],
-                     "title": file["path"], "size_bytes": file["size"]} for file in self._file_cache[key]]
+                     "title": file["path"], "size_bytes": file["size"]} for file in inventory]
         return normalize_episode_catalog(
             {
                 "episodes": {

@@ -2,20 +2,29 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Sequence
+from copy import deepcopy
 from dataclasses import dataclass
+from functools import lru_cache
+from threading import Lock
 from typing import Any
 
+from ..core.network import is_confirmed_offline
 from ..core.terminal import sanitize_terminal_text
-from ..domain.metadata import genre_text
 from ..domain.episode_dates import with_latest_episode_date
+from ..domain.metadata import genre_text
+from ..domain.titles import get_cached_title_language
 from ..ui.footer import Footer, FooterStatus, StatusKind
 from ..ui.help import picker_help
 from ..ui.poster import PosterManager
 from ..ui.styled_text import TextRun
 from ..ui.view_model import ImageSpec, Inherit, ViewAction, ViewItem, ViewSpec
-from .show_view_data import build_show_detail_lines
 from .footer import provider_label
+from .show_view_data import build_show_detail_lines
+
+_view_cache = OrderedDict()
+_view_cache_lock = Lock()
 
 
 @dataclass(frozen=True)
@@ -37,6 +46,12 @@ class DetailsMenuOption:
             raise TypeError("DetailsMenuOption.enabled requires a boolean")
 
 
+@lru_cache(maxsize=128)
+def details_options(choices):
+    """Freeze unchanged action labels/hints once, not on every loading tick."""
+    return tuple(DetailsMenuOption(*choice) for choice in choices)
+
+
 def build_details_menu_view(
     show: dict[str, Any],
     options: Sequence[DetailsMenuOption],
@@ -52,6 +67,37 @@ def build_details_menu_view(
     loading_message: str = '',
     loading_indicator: str = '',
 ) -> ViewSpec:
+    options = tuple(options)
+    settings = dict(view_id=view_id, image_key=image_key, ttype=ttype, context=context,
+                    local_only=local_only, feedback=feedback, show_cover=show_cover,
+                    refresh_enabled=refresh_enabled, loading_message=loading_message)
+    signature = (options, tuple(settings.items()), get_cached_title_language(), is_confirmed_offline())
+    key = (id(show), view_id)
+    with _view_cache_lock:
+        cached = _view_cache.get(key)
+        if cached is not None and cached[0] is show and cached[1] == show and cached[2] == signature:
+            _view_cache.move_to_end(key)
+            view = cached[3]
+        else:
+            view = None
+    if view is None:
+        try:
+            snapshot = deepcopy(show)
+        except (TypeError, ValueError):
+            return _build_details_menu_view(show, options, **settings, loading_indicator=loading_indicator)
+        view = _build_details_menu_view(snapshot, options, **settings, loading_indicator='')
+        with _view_cache_lock:
+            _view_cache[key] = (show, snapshot, signature, view)
+            _view_cache.move_to_end(key)
+            while len(_view_cache) > 32:
+                _view_cache.popitem(last=False)
+    statuses = ((FooterStatus(loading_message, StatusKind.LOADING, indicator=loading_indicator),)
+                if loading_message and not feedback else ())
+    return view.with_footer_statuses(statuses)
+
+
+def _build_details_menu_view(show, options, *, view_id, image_key, ttype, context, local_only,
+                             feedback, show_cover, refresh_enabled, loading_message, loading_indicator):
     """Callers supply identity, choices and context; no fetching or action decisions."""
     if not isinstance(show_cover, bool):
         raise TypeError("Details menu show_cover requires a boolean")
@@ -74,8 +120,8 @@ def build_details_menu_view(
     image = (
         (ImageSpec(image_key, "available", url) if url else ImageSpec(image_key, "unavailable")) if show_cover else None
     )
-    from ..ui.torrent_results import information_content
     from ..ui.responsive_metadata import with_production_context
+    from ..ui.torrent_results import information_content
     return ViewSpec(
         view_id,
         "Select action",
@@ -94,8 +140,10 @@ def build_details_menu_view(
             include_cover_status=False,
         )
         if feedback
-        else (Footer(statuses=(FooterStatus(loading_message, StatusKind.LOADING, indicator=loading_indicator),), include_cover_status=False)
+        else (Footer(include_cover_status=False)
               if loading_message else None),
+        footer_statuses=(FooterStatus(loading_message, StatusKind.LOADING, indicator=loading_indicator),)
+                        if loading_message and not feedback else (),
         actions=(
             ViewAction("select", "select", ("ENTER", "RIGHT")),
             ViewAction("translation", "Sub/Dub", ("TAB",)),

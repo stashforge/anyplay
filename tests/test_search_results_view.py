@@ -124,3 +124,21 @@ def test_same_projection_works_for_each_normal_provider_and_numeric_identity(pro
     )
     assert result.items[0].id == f"{provider_id}:0"
     assert "DUB" in resolve_details(result.details, result.items[0].details).metadata.text
+
+
+def test_torrent_rows_skip_anime_and_focused_panel_formatting(monkeypatch):
+    from unittest.mock import Mock
+    from media_cli.app import search_results_view
+    anime = Mock(side_effect=AssertionError('anime metadata projection'))
+    focused = Mock(side_effect=AssertionError('eager focused panel'))
+    monkeypatch.setattr(search_results_view, 'build_show_detail_lines', anime)
+    monkeypatch.setattr('media_cli.ui.torrent_results.information_content', focused)
+    record = {'_id': 'a' * 40, 'name': 'Release', '_torrent': {'source': 'nyaa'}}
+    result = build_search_results_view(
+        [record], provider_id='torrent', provider_name='Torrents', query='release',
+        ttype='sub', prompt='Search', item_cache={},
+    )
+    assert result.items[0].reference is record
+    assert resolve_details(result.details, result.items[0].details).title == 'Release'
+    anime.assert_not_called()
+    focused.assert_not_called()

@@ -1,7 +1,7 @@
-"""Five-slot anime summaries with an isolated, temporary reference palette."""
+"""Five-slot anime summaries rendered through shared semantic theme roles."""
 
 import re
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from ..core.terminal import display_width, sanitize_terminal_text, strip_ansi
 from ..domain.metadata import (
@@ -11,19 +11,7 @@ from ..domain.metadata import (
     positive_int,
     resolved_media_status,
 )
-from .cover_summary import REFERENCE_THEME
 from .styled_text import ResponsiveText, StyledText, TextRun, render_styled_text, resolve_responsive_text
-from .theme import TextStyle
-
-_STYLES = {"library.label": TextStyle((135, 135, 135)), "library.genre": TextStyle((200, 200, 200))}
-HEADER_THEME = replace(
-    REFERENCE_THEME,
-    primary=replace(REFERENCE_THEME.row_normal, bold=False),
-    secondary=TextStyle((135, 135, 135)),
-    muted=TextStyle((135, 135, 135)),
-    extensions=tuple((role, _STYLES.get(role, style)) for role, style in REFERENCE_THEME.extensions),
-)
-
 
 @dataclass(frozen=True)
 class SummaryMetadata(ResponsiveText):
@@ -31,6 +19,7 @@ class SummaryMetadata(ResponsiveText):
     episodes: StyledText = StyledText(())
     main_title: str = ""
     alternate_title: str = ""
+    table_values: tuple[tuple[str, str], ...] = ()
 
 
 def _joined(fields):
@@ -86,7 +75,8 @@ def summary_metadata(show, ttype="sub", *, local_only=False):
         fields.append((TextRun("OFFLINE", "metadata.offline"),))
     status = resolved_media_status(show)
     if status:
-        fields.append((TextRun(status, "library.airing" if status == "AIRING" else "library.value"),))
+        role = {"AIRING": "library.airing", "FINISHED": "library.finished"}.get(status, "library.value")
+        fields.append((TextRun(status, role),))
     for value in (show.get("type") or show.get("format"), str(ttype or "").upper()):
         if value and str(value).upper() not in {"UNKNOWN", "UNKNOWN TYPE"}:
             fields.append((TextRun(sanitize_terminal_text(str(value).upper()), "library.value"),))
@@ -118,8 +108,10 @@ def summary_metadata(show, ttype="sub", *, local_only=False):
     from ..domain.titles import get_summary_titles
 
     title, alternate = get_summary_titles(show)
+    from .title_tables import table_facts
     return SummaryMetadata(
-        legacy.runs, legacy.variants, identity, episode_content(show, ttype, local_only=local_only), title, alternate
+        legacy.runs, legacy.variants, identity, episode_content(show, ttype, local_only=local_only), title, alternate,
+        table_facts(show, ttype, local_only=local_only),
     )
 
 
@@ -128,11 +120,10 @@ def render_summary(primary, secondary, metadata, genres, context, width, *, them
     from .library_info import _context_fields
 
     theme = theme or MINT_SCREEN_THEME
-    palette = replace(HEADER_THEME, primary=replace(theme.row_normal, bold=False), background=theme.background)
     budget = max(1, width - 1)
 
     def render(content):
-        return render_styled_text(content, width=width, theme=palette)
+        return render_styled_text(content, width=width, theme=theme)
 
     def plain(text, role):
         return StyledText((TextRun(sanitize_terminal_text(text), role),))
@@ -181,9 +172,9 @@ def render_summary(primary, secondary, metadata, genres, context, width, *, them
             context = candidate
     primary, secondary = metadata.main_title or primary, metadata.alternate_title
     return (
-        render(plain(primary, "primary")),
-        render(plain(secondary or "No alternative title", "secondary")),
+        render(plain(primary, "row_normal")),
+        render(plain(secondary or "No alternative title", "summary.alternate")),
         render(identity),
         render(StyledText(tuple(episode_runs))),
-        render(plain(context, "secondary")),
+        render(plain(context, "summary.context")),
     )

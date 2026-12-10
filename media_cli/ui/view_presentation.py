@@ -306,7 +306,9 @@ class ViewPresentation:
                 else:
                     kind = StatusKind.ERROR if show["_image_state"] == "failed" else StatusKind.WARNING
                     statuses.append(FooterStatus(status, kind))
-            footer = render_footer(footer_spec(statuses, item_id=item_id), width, theme=self.theme)
+            from .display import _spinner_style
+            footer = render_footer(footer_spec(statuses, item_id=item_id), width, theme=self.theme,
+                                   spinner_style=_spinner_style)
         if not status_only:
             lines.append(footer)
         if timed:

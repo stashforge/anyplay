@@ -2,8 +2,8 @@
 
 import logging
 import os
-import time
 import select
+import time
 
 from ..core.terminal import sanitize_terminal_text, truncate_display
 from .fuzzy import fuzzy_highlight, fuzzy_match
@@ -61,8 +61,11 @@ def get_key(descriptor):
             if second in (b"[", b"O"):
                 rest = b""
                 while len(rest) < 32:
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0 or not select.select([descriptor], [], [], remaining)[0]:
+                    # A busy phone may deschedule us past the deadline with the
+                    # complete arrow already queued. Drain ready bytes without
+                    # extending the wait, rather than dropping that valid key.
+                    remaining = max(0, deadline - time.monotonic())
+                    if not select.select([descriptor], [], [], remaining)[0]:
                         break
                     byte = os.read(descriptor, 1)
                     if not byte:

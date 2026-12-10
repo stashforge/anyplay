@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from copy import copy
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import Literal, TypeVar
@@ -54,7 +55,7 @@ def _snapshot(values: Iterable[object], element_type: type[_T], owner: str) -> t
         if not isinstance(value, element_type):
             raise TypeError(f"{owner}[{index}] requires {element_type.__name__}")
         result.append(value)
-    return tuple(result)
+    return values if isinstance(values, tuple) else tuple(result)
 
 
 @dataclass(frozen=True)
@@ -357,6 +358,15 @@ class ViewSpec:
     info_context: str = field(default="", kw_only=True)
     info_lines: tuple[StyledText, ...] = field(default=(), kw_only=True)
     filter_schema: tuple[FilterField, ...] = field(default=(), kw_only=True)
+
+    def with_footer_statuses(self, statuses: Sequence[FooterStatus]) -> ViewSpec:
+        """Update paint-only feedback without rebuilding validated row snapshots."""
+        statuses = _snapshot(statuses, FooterStatus, f"Screen {self.id!r}.footer_statuses")
+        if statuses == self.footer_statuses:
+            return self
+        updated = copy(self)
+        object.__setattr__(updated, "footer_statuses", statuses)
+        return updated
 
     def __post_init__(self) -> None:
         _nonblank(self.id, "ViewSpec.id")

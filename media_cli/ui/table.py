@@ -4,6 +4,7 @@ Widths are chosen from the full data set, so filtering never shifts columns.
 Optional trailing columns disappear only when their minimum widths cannot fit.
 """
 from dataclasses import dataclass
+from collections import OrderedDict
 from ..core.terminal import display_width, sanitize_terminal_text, truncate_display
 from .styled_text import StyledText, TextRun, render_styled_text
 
@@ -23,7 +24,9 @@ class Column:
 
 
 class Table:
-    def __init__(self, columns, rows, width, *, gap=3):
+    def __init__(self, columns, rows, width, *, gap=3, stretch=None):
+        self._render_theme = None
+        self._render_cache = OrderedDict()
         self.gap = gap
         self.columns = list(columns)
         self.widths = [max(display_width(column.label), column.minimum,
@@ -45,11 +48,29 @@ class Table:
         if len(self.columns) == 1:
             self.widths[0] = min(self.widths[0],width)
 
+        if stretch is not None:
+            index = next((i for i, column in enumerate(self.columns) if column.key == stretch), None)
+            if index is not None:
+                self.widths[index] += max(0, width - sum(self.widths) - gap * (len(self.columns) - 1))
+
     def render(self, row, *, theme, query='', header=False):
         from .row_text import render_row_text
+        if self._render_theme is not theme:
+            self._render_cache.clear()
+            self._render_theme = theme
+        contents = tuple(
+            column.label if header else (
+                content if isinstance(content := row.get(column.key, ''), StyledText) else _cell_text(content)
+            ) for column in self.columns
+        )
+        key = (tuple(self.columns), tuple(self.widths), self.gap, query, header, contents)
+        cached = self._render_cache.get(key)
+        if cached is not None:
+            self._render_cache.move_to_end(key)
+            return cached
         output = []
         for column,width in zip(self.columns,self.widths):
-            content = column.label if header else row.get(column.key, '')
+            content = (column.label[:1].upper() + column.label[1:]) if header else row.get(column.key, '')
             value = truncate_display(_cell_text(content),width)
             role = 'screen.column' if header else column.role
             styled = content if isinstance(content, StyledText) and not header else StyledText((TextRun(value,role),))
@@ -59,4 +80,8 @@ class Table:
             output.append(render_styled_text(styled,width=width+1,theme=theme) if header else
                           render_row_text(styled,columns=width,query=query,theme=theme))
             output.append(' '*((padding if column.align != 'right' else 0)+self.gap))
-        return ''.join(output[:-1])
+        rendered = ''.join(output[:-1])
+        self._render_cache[key] = rendered
+        if len(self._render_cache) > 1024:
+            self._render_cache.popitem(last=False)
+        return rendered

@@ -595,7 +595,7 @@ class ViewSession:
                 return False
             # Presentation reads current footer values on each live tick. Keep
             # the row map, selection and structural version valid while it paints.
-            frame.view = replace(frame.view, footer_statuses=command.footer_statuses)
+            frame.view = frame.view.with_footer_statuses(command.footer_statuses)
             return True
         elif isinstance(command, (ReplaceView, UpdateItems, UpdateStatus)):
             frame = self.frame(command.view_id, command.generation)

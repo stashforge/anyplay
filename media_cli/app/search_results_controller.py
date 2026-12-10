@@ -97,7 +97,9 @@ class SearchResultsController:
         self._next_poll = now + 0.1
         view = self._read(self.session.position.query)
         commands = []
-        if view != self._published:
+        rebound = any(current.reference is not previous.reference
+                      for current, previous in zip(view.items, self._published.items))
+        if view != self._published or rebound:
             self._published = view
             commands.append(ReplaceView(self.session.current.id, self.session.generation, view))
         if self._done and not view.items:
@@ -185,8 +187,12 @@ def run_search_results(flags, ui, *, restore_position=True, presentation=None, *
                 from ..ui import torrent_results
                 def torrent_shows():
                     return [item.reference for item in controller.session.current.items]
-                screen["table_fn"] = lambda width: torrent_results.make_table(torrent_shows(), width)
+                from ..ui.title_tables import table_factory
+                screen["table_fn"] = table_factory(lambda: controller.session.current.items, "torrent")
                 screen["summary_fn"] = lambda: torrent_results.source_summary(torrent_shows())
+            elif options["provider_id"] != "animethemes":
+                from ..ui.title_tables import table_factory
+                screen["table_fn"] = table_factory(lambda: controller.session.current.items)
             def picker(*args, **kwargs):
                 view = controller.session.current
                 screen["empty"] = "Searching titles…" if view.state == "loading" else "No matching titles"

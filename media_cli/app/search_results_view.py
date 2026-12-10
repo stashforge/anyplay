@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from copy import deepcopy
+from dataclasses import replace
 from typing import Any
 
 from ..core.terminal import sanitize_terminal_text, truncate_display
@@ -37,15 +39,37 @@ def _result_item(show: dict[str, Any], provider_id: str, ttype: str, cache=None)
         raise ValueError("Search result requires provider identity")
     item_id = f"{provider_id}:{identity}"
     title = get_show_display_title(show)
-    # Keep the existing header's primary title and genre fallback decisions.
-    url = PosterManager._get_cover_url(show)
-    details = build_show_detail_lines(show, ttype, primary=show.get("name") or title)
-    information = sanitize_terminal_text(show.get("description") or "")
-    values = _torrent_filter_values(show) if provider_id == "torrent" else tuple(title_filter_values(show).items())
-    signature = (id(show), title, url, details, information, values)
+    # Compare raw metadata before constructing responsive summaries for every
+    # row. Cover delivery is independent and must not invalidate the list.
+    from ..core.network import is_confirmed_offline
+    snapshot = {key: value for key, value in show.items()
+                if not key.startswith('_poster') and key not in ('_image_key', '_torrent_sources')}
+    signature = (ttype, title, is_confirmed_offline(), snapshot)
     previous = cache.get(item_id) if cache is not None else None
     if previous is not None and previous[0] == signature:
-        return previous[1]
+        item = previous[1]
+        if item.reference is not show:
+            item = replace(item, reference=show)
+            cache[item_id] = (previous[0], item)
+        return item
+    # Keep the existing header's primary title and genre fallback decisions.
+    url = PosterManager._get_cover_url(show)
+    if provider_id == 'torrent':
+        from ..torrents.formatting import release_details
+        data = show.get('_torrent') or {}
+        release = release_details(data.get('name') or show.get('name') or title, data.get('group') or '')
+        # Full five-line presentation belongs to the focused item only. Every
+        # result still has meaningful plain-mode details without formatting it.
+        details = DetailLines(
+            Content(sanitize_terminal_text(data.get('name') or show.get('name') or title)),
+            Content(' '.join(release['technical'])) if release['technical'] else Blank,
+            Content(summary) if (summary := sanitize_terminal_text(
+                show.get('_torrent_summary') or show.get('description') or '')) else Blank,
+        )
+    else:
+        details = build_show_detail_lines(show, ttype, primary=show.get("name") or title)
+    information = sanitize_terminal_text(show.get("description") or "")
+    values = _torrent_filter_values(show) if provider_id == "torrent" else tuple(title_filter_values(show).items())
     item = ViewItem(
         item_id,
         title,
@@ -57,7 +81,7 @@ def _result_item(show: dict[str, Any], provider_id: str, ttype: str, cache=None)
         filter_values=values,
     )
     if cache is not None:
-        cache[item_id] = (signature, item)
+        cache[item_id] = (deepcopy(signature), item)
     return item
 
 
