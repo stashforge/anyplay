@@ -8,14 +8,11 @@ import logging
 import sys
 import threading
 import time
-from concurrent.futures import as_completed
-from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from media_cli import app_core
 from media_cli.ui.picker import tui_pick
 
-from ..core.workers import DaemonExecutor
 from .loading_messages import catalog_loading_message
 
 if TYPE_CHECKING:
@@ -200,14 +197,21 @@ def handle_history_state(
     _in_flight_hover_refresh = set()
     refresh_inbox = call_on_ui_thread(HistoryRefreshInbox)
     pending_refreshes = {}
+    refresh_progress = {}
 
-    def _start_refresh(entries, work, *, status_key, message, hover_reference=None):
+    def _start_refresh(entries, work, *, status_key, message, hover_reference=None, incremental=False):
         def start():
             requests = refresh_inbox.begin(tuple(entries))
-            pending_refreshes[object()] = (status_key, message, requests, hover_reference)
+            token = object()
+            pending_refreshes[token] = (status_key, message, requests, hover_reference)
+            from .history_refresh_work import RefreshProgress
+            progress = RefreshProgress()
+            refresh_progress[token] = progress
             history_refresh_status[status_key] = message
             _picker_mod._needs_redraw = True
-            threading.Thread(target=refresh_inbox.prepare, args=(requests, work), daemon=True).start()
+            prepare = refresh_inbox.prepare_incrementally if incremental else refresh_inbox.prepare
+            worker = (lambda rows, active: work(rows, active, progress)) if incremental else work
+            threading.Thread(target=prepare, args=(requests, worker), daemon=True).start()
 
         call_on_ui_thread(start)
 
@@ -223,6 +227,7 @@ def handle_history_state(
         return target
 
     def _drain_refreshes():
+        previous_status = dict(history_refresh_status)
         latest_by_reference = None
         refreshed_entries = []
 
@@ -250,9 +255,15 @@ def handle_history_state(
                 logging.getLogger(__name__).debug("History refresh batch save failed", exc_info=True)
         completed_keys = set()
         for token, (key, message, requests, hover_reference) in tuple(pending_refreshes.items()):
-            if any(refresh_inbox.is_pending(request) for request in requests):
+            pending_count = sum(refresh_inbox.is_pending(request) for request in requests)
+            if pending_count:
+                if len(requests) > 1:
+                    detail = refresh_progress[token].detail()
+                    text = f"Refreshing {len(requests) - pending_count}/{len(requests)} titles · {detail}"
+                    history_refresh_status[key] = text if len(text) <= 120 else text[:119] + "…"
                 continue
             pending_refreshes.pop(token)
+            refresh_progress.pop(token, None)
             completed_keys.add(key)
             if hover_reference and not any(pending[3] == hover_reference for pending in pending_refreshes.values()):
                 _in_flight_hover_refresh.discard(hover_reference)
@@ -262,7 +273,7 @@ def handle_history_state(
                 history_refresh_status[key] = remaining[-1]
             else:
                 history_refresh_status.pop(key, None)
-        if accepted or completed_keys:
+        if accepted or completed_keys or previous_status != history_refresh_status:
             _rebuild_history_view()
             _picker_mod._needs_redraw = True
 
@@ -284,49 +295,24 @@ def handle_history_state(
         if message is None:
             verb = "Refreshing" if force else "Checking"
             noun = "title" if len(entries) == 1 else "titles"
-            message = f"{verb} {len(entries)} {noun}..."
+            message = f"Refreshing 0/{len(entries)} titles · metadata" if len(entries) > 1 else f"{verb} {len(entries)} {noun}..."
 
-        def _work(prepared):
-            from ..domain.episode_dates import needs_release_observations
-            provider_entries = [entry for entry in prepared if (entry.get("show") or {}).get("_id")
-                                and (not app_core.get_show_anilist_id(entry["show"])
-                                     or needs_release_observations(entry["show"], entry.get("translation_type", "sub")))
-                                and (force or not history_domain.history_can_skip_finished_provider_refresh(entry["show"]))]
-            provider_entries.sort(key=lambda entry: history_domain.history_entry_category(entry) != "Up to date")
-            # Complete metadata enrichment before provider workers touch the same copies.
-            changed = bool(app_core.refresh_history_anilist_airing_batch(prepared, force=force, persist=False))
+        def _work(prepared, active, progress):
+            from .history_refresh_work import refresh_entries
 
-            def refresh_provider(entry):
-                # The AniList batch may already have fetched this provider.
-                if (app_core.get_show_anilist_id(entry["show"])
-                        and not needs_release_observations(entry["show"], entry.get("translation_type", "sub"))):
-                    return False
-                before = deepcopy(entry)
-                began, cpu_began = time.perf_counter(), time.thread_time()
-                try:
-                    return app_core.refresh_history_entry_provider_catalog(entry)
-                except Exception:
-                    logging.getLogger(__name__).debug("History provider refresh failed", exc_info=True)
-                    entry.clear()
-                    entry.update(before)
-                    return False
-                finally:
-                    from ..domain.titles import title_provider_key
-                    logging.getLogger(__name__).debug(
-                        "History provider work: provider=%s elapsed_ms=%.1f cpu_ms=%.1f",
-                        title_provider_key(entry.get("show", {})),
-                        (time.perf_counter()-began)*1000,
-                        (time.thread_time()-cpu_began)*1000)
+            def needs_provider(entry):
+                show = entry.get("show") or {}
+                return bool(show.get("_id") and (force or not history_domain.history_can_skip_finished_provider_refresh(show)))
 
-            # Keep Python-heavy provider parsing from competing across four threads
-            # while the owner handles navigation. Other worker pools are independent.
-            with DaemonExecutor(max_workers=1, max_pending=max(1, len(provider_entries))) as executor:
-                futures = [executor.submit(refresh_provider, entry) for entry in provider_entries]
-                for future in as_completed(futures):
-                    changed = bool(future.result()) or changed
-            return changed
+            return refresh_entries(
+                prepared,
+                enrich=lambda rows: app_core.refresh_history_anilist_airing_batch(
+                    rows, force=force, persist=False, refresh_providers=False),
+                refresh=app_core.refresh_history_entry_provider_catalog,
+                needs_provider=needs_provider, automatic=not force, active=active, progress=progress,
+            )
 
-        _start_refresh(entries, _work, status_key=status_key, message=message)
+        _start_refresh(entries, _work, status_key=status_key, message=message, incremental=True)
         return True
 
     if not getattr(flags, "plain_mode", False) and not flags.incognito_mode:
@@ -339,6 +325,9 @@ def handle_history_state(
             return
         show = entry.get("show", {})
         if reference in _refreshed_history_references or reference in _in_flight_hover_refresh:
+            return
+        if any(request.reference == reference and refresh_inbox.is_pending(request)
+               for _, _, requests, _ in pending_refreshes.values() for request in requests):
             return
 
         # AniList-backed titles are already handled by the AniList batch check
@@ -353,10 +342,16 @@ def handle_history_state(
             _refreshed_history_references.add(reference)
             return
 
+        from .history_refresh_work import refresh_entries
+
         _in_flight_hover_refresh.add(reference)
         _start_refresh(
-            (entry,), lambda prepared: bool(app_core.refresh_history_entry_provider_catalog(prepared[0])),
-            status_key="SINGLE", message="Checking this title...", hover_reference=reference,
+            (entry,), lambda prepared, active, progress: refresh_entries(
+                prepared, enrich=lambda rows: None,
+                refresh=app_core.refresh_history_entry_provider_catalog,
+                needs_provider=lambda row: True, active=active, progress=progress,
+            ),
+            status_key="SINGLE", message="Checking this title...", hover_reference=reference, incremental=True,
         )
 
     def _history_refresh_status():
@@ -584,7 +579,7 @@ def handle_search_state(
     )
     provider_name = app_core.provider_display_name(provider_id)
 
-    # Determine category: Anime, Donghua, Movies/Shows
+    # Determine category: Anime or Donghua
     category = "Anime"
     try:
         from ..providers import get_provider_registry
@@ -593,8 +588,6 @@ def handle_search_state(
         ptype = (meta.get("type") or "").lower()
         if ptype == "donghua":
             category = "Donghua"
-        elif ptype in ("movie", "movies"):
-            category = "Movies/Shows"
     except Exception:
         category = "Anime"
 

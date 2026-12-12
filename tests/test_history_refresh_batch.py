@@ -13,8 +13,14 @@ def history(monkeypatch):
                for i in range(34)]
     monkeypatch.setattr(storage, "_history_cache", deepcopy(entries))
     monkeypatch.setattr(storage, "is_incognito", lambda: False)
+    storage._atomic_write_json(storage.paths.HISTORY_PATH, entries)
     writes = []
-    monkeypatch.setattr(storage, "_atomic_write_json", lambda path, data, **kw: writes.append(deepcopy(data)))
+
+    def persist(path, data, **kwargs):
+        writes.append(deepcopy(data))
+        return storage.atomic_write_json(path, data, **kwargs)
+
+    monkeypatch.setattr(storage, "_atomic_write_json", persist)
     return entries, writes
 
 
@@ -59,6 +65,7 @@ def test_batch_matches_provider_and_translation_and_does_not_resurrect_deleted_e
     dub = deepcopy(entries[0])
     dub["translation_type"] = "dub"
     storage._history_cache = [neighbor, dub, deepcopy(entries[0])]
+    storage.atomic_write_json(storage.paths.HISTORY_PATH, storage._history_cache)
     before = storage.load_history()
     update = deepcopy(entries[0])
     update["show"]["name"] = "Refreshed"

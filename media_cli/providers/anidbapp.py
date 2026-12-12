@@ -139,6 +139,11 @@ class AniDBApp(Provider):
         return self.metadata.get("name", "AniDB")
 
     def _fetch(self, url: str, headers: dict[str, str]):
+        from ..services.request_deadline import has_request_deadline
+        if has_request_deadline():
+            from ..services.browser_access.integration import normal_response
+            response = normal_response(url, headers=headers, timeout=12)
+            return response.status, response.body
         req = urllib.request.Request(url, headers=headers)
         try:
             with urllib.request.urlopen(req, timeout=12) as response:
@@ -181,7 +186,53 @@ class AniDBApp(Provider):
         post = self._fetch_post(provider_id)
         return _post_to_title(post, self.name) if post else None
 
+    def _open_bounded_play_request(self, request):
+        from curl_cffi.curl import CURL_WRITEFUNC_ERROR
+        from ..services.requirements import optional_curl_requests, MissingPythonDependency
+        from ..services.request_deadline import remaining_timeout
+
+        timeout = remaining_timeout(12)
+        transport = optional_curl_requests()
+        if transport is None:
+            raise MissingPythonDependency(("curl_cffi",), "AniDB bounded catalogue requests")
+        body = bytearray()
+        oversized = False
+
+        def receive(chunk):
+            nonlocal oversized
+            if len(body) + len(chunk) > MAX_API_JSON_BYTES:
+                oversized = True
+                return CURL_WRITEFUNC_ERROR
+            body.extend(chunk)
+            return len(chunk)
+
+        response = None
+        try:
+            response = transport.post(
+                request.full_url, data=request.data, headers=dict(request.header_items()),
+                impersonate="chrome", timeout=timeout, allow_redirects=False, content_callback=receive,
+            )
+            remaining_timeout(12)
+            if oversized:
+                raise ValueError("AniDB playback response is too large")
+            if not 200 <= response.status_code < 300:
+                raise urllib.error.HTTPError(request.full_url, response.status_code, "Playback request rejected",
+                                             response.headers, io.BytesIO(body))
+            result = io.BytesIO(body)
+            result.headers = response.headers
+            return result
+        except Exception:
+            if oversized:
+                raise ValueError("AniDB playback response is too large") from None
+            raise
+        finally:
+            if response is not None:
+                response.close()
+
     def _open_play_request(self, request):
+        from ..services.request_deadline import has_request_deadline
+        if has_request_deadline():
+            return self._open_bounded_play_request(request)
         if not self._prefer_curl:
             try:
                 return urllib.request.urlopen(request, context=SSL_CTX_SECURE, timeout=12)
@@ -219,6 +270,8 @@ class AniDBApp(Provider):
         """Signed form requests; retry clock skew once, never generic failures."""
         body = urllib.parse.urlencode(fields).encode("utf-8")
         for attempt in range(2):
+            from ..services.request_deadline import remaining_timeout
+            remaining_timeout(12)
             offset = self._clock_offset
             timestamp = str(int(time.time()) + offset)
             nonce = base64.urlsafe_b64encode(secrets.token_bytes(16)).rstrip(b"=").decode("ascii")

@@ -2,6 +2,30 @@ from media_cli.providers.reanime import ReAnimeProvider
 from media_cli.media.local_proxy import _detect_fake_media_header, _flixcloud_ensure_token, _xor_bytes
 
 
+def test_fallback_embeds_do_not_create_background_ytdlp_clones(monkeypatch):
+    from media_cli.core.streams import expand_direct_sources
+
+    provider = ReAnimeProvider()
+    provider._anime_meta["demo"] = {"anilist_id": 123}
+    server = {"serverName": "HD-1", "dataType": "sub",
+              "dataLink": "https://flixcloud.cc/e/demo?v=1"}
+    monkeypatch.setattr(provider, "_fetch_json", lambda *a, **k: {"servers": [server]})
+    monkeypatch.setattr(provider, "_resolve_flixcloud_hls", lambda server: [])
+    direct = {"sourceName": "HD-1 Download (1080p)", "link": "https://cdn.example/demo.mkv",
+              "resolution": "1080p", "type": "mp4"}
+    monkeypatch.setattr(provider, "_resolve_direct_mkv", lambda server: direct)
+
+    sources = provider.episode_sources("demo", "1")["episode"]["sourceUrls"]
+    embed = next(source for source in sources if source["type"] == "embed")
+    assert embed["sourceUrl"] == server["dataLink"]
+    assert embed["allow_ytdlp_expansion"] is False
+    assert expand_direct_sources(sources) == sources
+    assert any(source["link"] == direct["link"] for source in sources)
+
+    # Other providers' ordinary adaptive sources still expand as before.
+    assert len(expand_direct_sources([{"sourceName": "Other", "link": "https://example.test/master.m3u8"}])) == 2
+
+
 def test_reanime_returns_hls_hosters_and_direct_downloads_for_requested_audio(monkeypatch):
     provider = ReAnimeProvider()
     provider._anime_meta["slime"] = {"anilist_id": 123, "title": "Slime"}

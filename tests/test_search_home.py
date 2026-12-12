@@ -126,7 +126,6 @@ def test_compact_wordmark_and_provider_taglines():
     assert len(LOGO) == 2
     assert ACCENT == "\033[38;5;114m"
     assert search_tagline("AnimeXin", "donghua") == "Find a donghua and watch or download it."
-    assert search_tagline("Movies", "movies") == "Find a movie or show to watch or download."
     assert search_tagline("Torrents", "torrent") == "Find a torrent and choose what to play."
 
 
@@ -261,7 +260,7 @@ def test_shift_tab_uses_decoded_key_and_cycles_backwards_without_editing():
 def test_menu_arrows_stay_in_menu_and_typing_restores_input_history_keys():
     state = SearchHomeState(query="ab", cursor=1, focus=1, history=("previous",))
     state.key("UP")
-    assert state.focus == 1
+    assert state.focus == 3
     state.key("DOWN"); state.key("DOWN"); state.key("DOWN")
     assert state.focus == 3 and state.key("ENTER") == "providers"
     state.key("LEFT"); state.key("RIGHT"); state.key("HOME"); state.key("END")

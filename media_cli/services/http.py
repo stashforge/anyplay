@@ -7,6 +7,8 @@ import ssl
 import time
 import urllib.parse
 import urllib.request
+
+from .deadline_http import open_preparation as _preparation_urlopen
 from queue import Empty, Queue
 
 from ..core.api import read_json_response
@@ -113,6 +115,21 @@ class HTTPSConnectionPool:
 
         body = data if isinstance(data, (bytes, type(None))) else str(data).encode("utf-8")
 
+        from .request_deadline import has_request_deadline, remaining_timeout
+        if has_request_deadline():
+            # History's JSON requests share the check budget. The normal pool's
+            # socket timeout/reconnect cannot bound slow-drip response bodies.
+            from curl_cffi import requests
+            response = requests.request(
+                method, url, data=body, headers=req_headers,
+                timeout=remaining_timeout(timeout or self.timeout), allow_redirects=False,
+            )
+            try:
+                remaining_timeout(timeout or self.timeout)
+                return response.status_code, dict(response.headers), response.content
+            finally:
+                response.close()
+
         conn = self._get_conn(host, port, timeout=timeout)
         try:
             conn.request(method, path, body=body, headers=req_headers)
@@ -174,7 +191,7 @@ def is_alive(url, referer="", timeout=6):
             request = urllib.request.Request(
                 url, headers=headers, method=method
             )
-            with urllib.request.urlopen(
+            with _preparation_urlopen(
                 request,
                 context=SSL_CTX,
                 timeout=timeout,
@@ -198,7 +215,7 @@ def get_size(url, referer="", timeout=6):
         request = urllib.request.Request(
             url, headers=headers, method="GET"
         )
-        with urllib.request.urlopen(
+        with _preparation_urlopen(
             request,
             context=SSL_CTX,
             timeout=timeout,

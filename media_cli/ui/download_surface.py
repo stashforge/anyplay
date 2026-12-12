@@ -25,7 +25,13 @@ class DownloadSurface:
 
     def render_frame(self, frame):
         height, width = self.getmaxyx()
-        self.rows = [render_styled_text(line, width=width, theme=MINT_SCREEN_THEME) for line in frame]
+        from .selection_style import paint_selection
+        self.rows = []
+        for line in frame:
+            rendered = render_styled_text(line, width=width, theme=MINT_SCREEN_THEME)
+            if getattr(line, "selected", False):
+                rendered = paint_selection(rendered, max(1, width - 1), MINT_SCREEN_THEME, 'solid', full_width=True)
+            self.rows.append(rendered)
         self.refresh()
 
     def refresh(self):

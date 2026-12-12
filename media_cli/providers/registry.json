@@ -144,17 +144,6 @@
       "features": ["search"],
       "description": "Browse subtitled donghua episodes."
     },
-    "movies": {
-      "module": "movies",
-      "name": "Movies",
-      "domains": ["https://vidsrc.me"],
-      "type": "movie",
-      "languages": ["sub", "dub"],
-      "status": "active",
-      "engine": "api",
-      "features": ["search"],
-      "description": "Search movies and television shows."
-    },
     "torrent": {
       "cover_images": false,
       "module": "torrent",

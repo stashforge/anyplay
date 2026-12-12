@@ -1,5 +1,7 @@
 """Torrent records projected into shared table and five-line information panel."""
 
+from .table_layout import COLUMN_GAP, content_width
+
 from ..core.terminal import sanitize_terminal_text, truncate_display
 from ..torrents.formatting import quality_from_name
 from ..torrents.ranking import decimal_size
@@ -43,7 +45,7 @@ def make_table(shows, width):
                 source=truncate_display(source, 14),
             )
         )
-    budget = max(1, width - 3)
+    budget = content_width(width)
     title_min = min(budget, max(28, min(48, int(budget * 0.6))))
 
     def size(key, minimum):
@@ -58,10 +60,10 @@ def make_table(shows, width):
     seed_width, size_width = size("seeds", 5), size("size", 8)
     quality_width, source_width = size("quality", 7), size("source", 6)
     columns = [Column("title", "Title", title_min, optional=False)]
-    has_seeds = title_min + seed_width + 2 <= budget
-    has_size = has_seeds and title_min + size_width + seed_width + 4 <= budget
-    has_quality = has_size and title_min + quality_width + size_width + seed_width + 6 <= budget
-    has_source = has_quality and title_min + quality_width + size_width + seed_width + source_width + 8 <= budget
+    has_seeds = title_min + seed_width + COLUMN_GAP <= budget
+    has_size = has_seeds and title_min + size_width + seed_width + 2 * COLUMN_GAP <= budget
+    has_quality = has_size and title_min + quality_width + size_width + seed_width + 3 * COLUMN_GAP <= budget
+    has_source = has_quality and title_min + quality_width + size_width + seed_width + source_width + 4 * COLUMN_GAP <= budget
     if has_quality:
         columns.append(Column("quality", "Quality", quality_width, role="table.secondary", optional=False))
     if has_size:
@@ -70,7 +72,7 @@ def make_table(shows, width):
         columns.append(Column("seeds", "Seeds", seed_width, optional=False, align="right"))
     if has_source:
         columns.append(Column("source", "Source", source_width, role="table.secondary", optional=False, align="right"))
-    return Table(columns, rows, budget, gap=2, stretch="title"), rows
+    return Table(columns, rows, budget, stretch="title"), rows
 
 
 def source_summary(shows):

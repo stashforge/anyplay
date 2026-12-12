@@ -906,6 +906,9 @@ class MpvIpc:
                                             "yes" if self.aniskip_auto else "no",
                                         )
                                 elif ev in ("playback-restart", "seek"):
+                                    if ev == "seek":
+                                        field = "_auto_skip_serial" if now <= self.props.pop("_auto_skip_until", 0) else "_seek_serial"
+                                        self.props[field] = self.props.get(field, 0) + 1
                                     clear_startup_osd()
                                     if ev == "playback-restart":
                                         record_startup_timing("ready", ev)
@@ -1046,6 +1049,7 @@ class MpvIpc:
                                                         if self.aniskip_auto:
                                                             self.skipped_intervals.add(s_idx)
                                                             self._last_seek_mono = time.monotonic()
+                                                            self.props["_auto_skip_until"] = self._last_seek_mono + 2.0
                                                             self.send_cmd("seek", s_end, "absolute")
                                                             self.send_cmd(
                                                                 "show-text",

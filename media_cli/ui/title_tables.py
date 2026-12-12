@@ -1,5 +1,7 @@
 """Responsive anime tables projected only from already-loaded title snapshots."""
 
+from .table_layout import COLUMN_GAP, content_width
+
 import re
 
 from ..core.terminal import display_width, sanitize_terminal_text, strip_ansi
@@ -83,10 +85,10 @@ def make_table(items, width, kind="search"):
             }.get(status, "table.secondary")
             values["status"] = StyledText((TextRun(values["status"], role),))
         rows.append(values)
-    budget = max(1, width - 3)
+    budget = content_width(width)
     title_min = min(budget, max(28, min(48, int(budget * 0.6))))
     if kind == "history":
-        gap = 8 if width >= 110 else 4
+        gap = COLUMN_GAP
 
         def cell_width(key, minimum):
             return max(
@@ -117,7 +119,7 @@ def make_table(items, width, kind="search"):
             )
         if has_status:
             columns.append(Column("status", "Status", status_width, role="table.secondary", optional=False, align="right"))
-        return Table(columns, rows, budget, gap=gap, stretch="title"), rows
+        return Table(columns, rows, budget, stretch="title"), rows
 
     columns = [Column("title", "Title", title_min, optional=False)]
     used = title_min
@@ -126,15 +128,15 @@ def make_table(items, width, kind="search"):
                                        ("episodes", "Episodes", 8, "right")):
         value_width = max((display_width(row.get(key, "-")) for row in rows), default=1)
         size = max(minimum, value_width)
-        if key == "episodes" and used + size + 2 + 10 > budget:
+        if key == "episodes" and used + size + COLUMN_GAP + 10 > budget:
             label, size = "Eps", max(3, value_width)
-        if used + size + 2 > budget:
+        if used + size + COLUMN_GAP > budget:
             break
         columns.append(Column(key, label, size, role="table.secondary", align=align))
-        used += size + 2
-    if width >= 110 and used + 8 <= budget:
+        used += size + COLUMN_GAP
+    if width >= 110 and used + 6 + COLUMN_GAP <= budget:
         columns.append(Column("rating", "Rating", 6, role="table.secondary", align="right"))
-    return Table(columns, rows, budget, gap=2, stretch="title"), rows
+    return Table(columns, rows, budget, stretch="title"), rows
 
 
 def table_factory(read_items, kind="search"):

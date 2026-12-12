@@ -67,21 +67,49 @@ def screen_header(title, *, width, badge=""):
     """Shared semantic heading and divider for ANSI and curses screens."""
     from .styled_text import StyledText, TextRun
     limit = max(1, width)
+    indicator = download_indicator()
+    if indicator:
+        badge = indicator + (" · " + badge if badge else "")
     badge = truncate_display(sanitize_terminal_text(badge), max(1, limit // 3)) if badge else ''
     budget = max(1, limit - display_width(badge) - (2 if badge else 0))
     heading = truncate_display('Anyplay · ' + sanitize_terminal_text(title), budget)
     runs = [TextRun(heading[:7], 'screen.brand'), TextRun(heading[7:], 'secondary')]
     if badge:
-        runs.append(TextRun(' ' * max(1, limit - display_width(heading) - display_width(badge)) + badge, 'muted'))
+        padding = ' ' * max(1, limit - display_width(heading) - display_width(badge))
+        if indicator:
+            split = min(len(indicator), len(badge))
+            runs.extend((TextRun(padding, 'muted'), TextRun(badge[:split], 'loading'),
+                         TextRun(badge[split:], 'muted')))
+        else:
+            runs.append(TextRun(padding + badge, 'muted'))
     return StyledText(tuple(runs)), StyledText((TextRun('─' * limit, 'separator'),))
 
 
-def shortcut_content(width, shortcuts):
+def table_heading(value, width, theme=MINT_SCREEN_THEME):
+    """A uniform subdued table heading, including padding between columns."""
+    label = truncate_display(strip_ansi(value), width)
+    label += " " * max(0, width - display_width(label))
+    return role_prefix(theme, "screen.table_header") + label + theme.reset
+
+
+def prioritized_shortcuts(width, shortcuts, *, gap=3):
+    """Keep whole hints in caller priority order, reserving readable separators."""
+    chosen, used = [], 0
+    for key, label in shortcuts:
+        text = key.split('/', 1)[0] if '/' in key and key != '/' else key
+        needed = display_width(text + ' ' + label) + (gap if chosen else 0)
+        if used + needed <= width:
+            chosen.append((key, label))
+            used += needed
+    return tuple(chosen)
+
+
+def shortcut_content(width, shortcuts, *, min_gap=1):
     """Semantic shortcut spacing shared by ANSI frames and curses."""
     from .styled_text import StyledText, TextRun, fit_styled_text
     labels = [(key.split('/', 1)[0] if '/' in key and key != '/' else key, label) for key, label in shortcuts]
     used = sum(display_width(key + ' ' + label) for key, label in labels)
-    gap = max(1, min(3, (width - used) // max(1, len(labels) - 1)))
+    gap = max(min_gap, min(3, (width - used) // max(1, len(labels) - 1)))
     runs = []
     for index, (key, label) in enumerate(labels):
         if index:
@@ -99,7 +127,7 @@ def detail_header(title, show, width):
             for line in screen_header(title, width=max(1, width - 1), badge=badge)]
 
 
-def shortcut_footer(width, shortcuts, *, query=None, message="", message_priority=False, theme=MINT_SCREEN_THEME):
+def shortcut_footer(width, shortcuts, *, query=None, message="", message_priority=False, theme=MINT_SCREEN_THEME, responsive=False):
     """Exactly two rows: divider, then shortcuts or the active filter editor."""
     limit = max(1, width - 1)
     border = role_prefix(theme, "separator")
@@ -115,7 +143,8 @@ def shortcut_footer(width, shortcuts, *, query=None, message="", message_priorit
             content += dim + " · " + RESET + message
     else:
         from .styled_text import render_styled_text
-        content = render_styled_text(shortcut_content(limit, shortcuts), width=width, theme=theme)
+        hints = prioritized_shortcuts(limit, shortcuts) if responsive else shortcuts
+        content = render_styled_text(shortcut_content(limit, hints, min_gap=3 if responsive else 1), width=width, theme=theme)
     return [rule, truncate_display(content, limit)]
 
 
@@ -169,7 +198,8 @@ def run_framed_screen(render, on_key, *, frame_ready=None, batch_navigation=Fals
                         pending = timed_call("key-read", get_key, runtime.fileno())
                         if pending == "ALT_D":
                             from .download_manager import run_download_manager
-                            result = run_download_manager(standalone=False)
+                            with stalls.suspended():
+                                result = run_download_manager(standalone=False)
                             if result == "QUIT":
                                 raise KeyboardInterrupt
                             break
@@ -206,7 +236,8 @@ def run_framed_screen(render, on_key, *, frame_ready=None, batch_navigation=Fals
                 key = timed_call("key-read", get_key, runtime.fileno())
                 if key == "ALT_D":
                     from .download_manager import run_download_manager
-                    result = run_download_manager(standalone=False)
+                    with stalls.suspended():
+                        result = run_download_manager(standalone=False)
                     if result == "QUIT":
                         raise KeyboardInterrupt
                     continue
@@ -232,3 +263,14 @@ def run_framed_screen(render, on_key, *, frame_ready=None, batch_navigation=Fals
             # The next frame or application terminal cleanup owns image removal.
             # Leaving a list for a loading footer must not erase its cover.
             write_terminal("\033[?25l")
+
+
+def download_indicator():
+    """Existing active downloads only; never start a worker to paint a header."""
+    from ..media.download_worker import get_global_worker_if_started, DownloadStatus
+    worker = get_global_worker_if_started()
+    if worker is None:
+        return ""
+    count = sum(item.status in {DownloadStatus.QUEUED, DownloadStatus.RESOLVING, DownloadStatus.DOWNLOADING}
+                for item in worker.get_items())
+    return f"↓ {count}" if count else ""

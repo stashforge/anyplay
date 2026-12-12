@@ -657,6 +657,7 @@ def render(
 
     from .screen_chrome import detail_header, shortcut_footer, place_footer
     chrome = detail_header("Playing", show, w)
+    s["_download_indicator"] = _download_indicator()
     footer = []
     if is_playing:
         shortcut_lines = _player_shortcuts(show, s, w)
@@ -889,6 +890,9 @@ def update_mpv_props(props: dict | None) -> None:
     """
     s = _player_ui_state
     s["mpv_props"] = props
+    if _download_indicator() != s.get("_download_indicator", ""):
+        render()
+        return
 
     # ── Attempt a cheap partial render first ──────────────────────────
     row_state = s.get("_row_state")
@@ -934,3 +938,8 @@ def update_mpv_props(props: dict | None) -> None:
 
     # Fall back to full render (resize, first tick, or no cached rows)
     render()
+
+
+def _download_indicator():
+    from .screen_chrome import download_indicator
+    return download_indicator()

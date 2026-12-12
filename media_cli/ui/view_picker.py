@@ -68,7 +68,7 @@ def _save_position(frame, rows, state):
 
 
 def _run_view_session(flags, ui, session, *, picker=None, poster_manager=None, theme=DEFAULT_THEME, updates_fn=None,
-                      position_memory=None, focus_delay=0.5):
+                      position_memory=None, focus_delay=0.5, confirmation_question=None):
     """Run a session, dispatching selection/actions after the picker releases input.
 
     Each renderer invocation owns an immutable index map. Structural updates
@@ -110,7 +110,8 @@ def _run_view_session(flags, ui, session, *, picker=None, poster_manager=None, t
     if shared_chrome:
         from .session_screen import session_screen_picker
         renderer._picker = lambda *args, **kwargs: session_screen_picker(
-            *args, session=session, view_presentation=presentation, **kwargs)
+            *args, session=session, view_presentation=presentation,
+            confirmation_question=confirmation_question, **kwargs)
     focus_target = None
     focus_since = 0.0
     focus_delivered = False
@@ -427,7 +428,7 @@ def _run_view_session(flags, ui, session, *, picker=None, poster_manager=None, t
 
 @terminal_application
 def run_view_session(flags, ui, session, *, picker=None, poster_manager=None, theme=DEFAULT_THEME, updates_fn=None,
-                     position_key=None, restore_position=True, focus_delay=0.5):
+                     position_key=None, restore_position=True, focus_delay=0.5, confirmation_question=None):
     if isinstance(focus_delay, bool) or not isinstance(focus_delay, (int, float)):
         raise TypeError("View focus_delay requires seconds as a number")
     if not math.isfinite(focus_delay) or focus_delay < 0:
@@ -435,7 +436,8 @@ def run_view_session(flags, ui, session, *, picker=None, poster_manager=None, th
     memory = ViewPositionMemory(ui, session, position_key, restore_position)
     try:
         return _run_view_session(flags, ui, session, picker=picker, poster_manager=poster_manager,
-                                 theme=theme, updates_fn=updates_fn, position_memory=memory, focus_delay=focus_delay)
+                                 theme=theme, updates_fn=updates_fn, position_memory=memory, focus_delay=focus_delay,
+                                 confirmation_question=confirmation_question)
     finally:
         memory.save()
         session.cancel_navigation()

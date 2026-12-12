@@ -150,15 +150,16 @@ def fetch_cached_image(url: str, *, max_bytes: int = 8 * 1024 * 1024) -> bytes |
 
 def browser_task_options(provider_id: str) -> tuple[float, str]:
     """Keep browser jobs bounded, without sharing a caller's cancellation token."""
+    from ..timeout_policy import BROWSER_CATALOG_WAIT_SECONDS, CATALOG_WAIT_SECONDS
     if not ((provider_id in {"animepahe", "kwik"} and is_termux())
             or (provider_id in RECOVERY_PROVIDERS and linux_desktop())):
-        return 30, ""
+        return CATALOG_WAIT_SECONDS, ""
     from ...context import FLAGS
     operation = current_operation()
     private = FLAGS.incognito_mode if operation.incognito is None else operation.incognito
     cancel = operation.cancel
     identity = ":private" if private else ":saved"
-    return 120, identity + (f":operation-{id(cancel)}" if cancel is not None else "")
+    return BROWSER_CATALOG_WAIT_SECONDS, identity + (f":operation-{id(cancel)}" if cancel is not None else "")
 
 
 def linux_desktop() -> bool:
@@ -175,6 +176,9 @@ def _profile_root() -> Path:
 def normal_response(url: str, *, headers: dict[str, str] | None = None, timeout: float = 15,
                     allow_redirects: bool = True) -> AccessResponse:
     from ..http import UA
+    from ..request_deadline import has_request_deadline, remaining_timeout
+    bounded = has_request_deadline()
+    timeout = remaining_timeout(timeout)
     request_headers = {"User-Agent": UA, **(headers or {})}
     try:
         from curl_cffi import requests
@@ -185,10 +189,16 @@ def normal_response(url: str, *, headers: dict[str, str] | None = None, timeout:
             options = {} if allow_redirects else {"allow_redirects": False}
             curl_response = requests.get(url, headers=request_headers, timeout=timeout, impersonate="chrome", **options)
         except Exception:
-            pass
+            # The background budget requires a transport-level total timeout.
+            # urllib's per-read timeout cannot provide that guarantee.
+            if bounded:
+                raise
         else:
+            remaining_timeout(timeout)
             return AccessResponse(str(curl_response.url), curl_response.status_code, curl_response.text,
                                   dict(curl_response.headers))
+    if bounded:
+        raise RuntimeError("Bounded History HTTP requires curl-cffi")
     request = urllib.request.Request(url, headers=request_headers, method="GET")
     try:
         if allow_redirects:
@@ -206,6 +216,43 @@ def normal_response(url: str, *, headers: dict[str, str] | None = None, timeout:
 
 def fetch_text(provider_id: str, origins: list[str], url: str, *, headers: dict[str, str] | None = None,
                timeout: float = 15) -> str:
+    from ..request_deadline import has_request_deadline, remaining_timeout
+    if has_request_deadline():
+        # Reuse saved verification, but never begin interactive verification
+        # from a bounded background check.
+        from ...context import FLAGS
+        policy = BrowserPolicy(provider_id, origins)
+        policy.validate_url(url)
+        operation = current_operation()
+        cancellation = _RequestCancellation(_shutdown, operation.cancel)
+        if cancellation.is_set():
+            raise BrowserAccessCancelled("Browser access cancelled")
+        private = FLAGS.incognito_mode if operation.incognito is None else operation.incognito
+        disabled = any(os.environ.get(key, "").strip().casefold() in {"0", "false", "off", "no"}
+                       for key in ("ANYPLAY_BROWSER_ACCESS", "ANYPLAY_BROWSER_COOKIES"))
+        result = None
+        if linux_desktop() and not disabled:
+            root = _profile_root()
+            service = _service(root, private)
+            saved = service.cached_clearance(policy, url, incognito=private) if service is not None else None
+            if saved is None and not private:
+                saved = ClearanceStore(root).load(policy, url)
+            if saved is not None:
+                try:
+                    result = _http_pool(root, private).get(
+                        url, saved, headers=headers, timeout=remaining_timeout(timeout),
+                        cancel=cancellation, request=request_with_clearance)
+                except BrowserAccessCancelled:
+                    raise
+                except (OSError, ImportError, RuntimeError):
+                    remaining_timeout(timeout)
+        if result is None or is_verification_challenge(result.status, result.headers, result.body):
+            result = normal_response(url, headers=headers, timeout=remaining_timeout(timeout))
+        remaining_timeout(timeout)
+        if not 200 <= result.status < 300:
+            raise urllib.error.HTTPError(url, result.status, "Background HTTP request failed", None, None)
+        record(policy, url, "normal_http", status=result.status)
+        return result.body
     policy = BrowserPolicy(provider_id, origins)
     policy.validate_url(url)
     if _shutdown.is_set():

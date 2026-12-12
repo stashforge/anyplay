@@ -5,7 +5,6 @@ import re
 PROFILES = {
     'torrent': {'name': 'Torrents', 'identity': 'metadata', 'combined': True, 'search_only': True, 'default': 'catalogue', 'levels': ('catalogue',)},
     'animethemes': {'name': 'AnimeThemes', 'identity': 'metadata', 'combined': True, 'search_only': True, 'default': 'catalogue', 'levels': ('catalogue',), 'metadata_origin': 'AnimeThemes'},
-    'movies': {'name': 'Movies', 'identity': 'native_id', 'combined': True, 'tracker_optional': True, 'default': 'extraction', 'levels': ('extraction',), 'resolve_embeds': True, 'metadata_origin': 'TMDB', 'catalogue_origin': 'metadata', 'catalogue_note': 'Movie slot or TV episodes are metadata-derived; streaming-site availability is independently checked by source resolution.'},
     'animexin': {'name': 'AnimeXin', 'title_candidates': True, 'source_limit': 1, 'identity': 'metadata', 'combined': True, 'tracker_optional': True, 'url_hosts': ('animexin.dev', 'animexin.vip'), 'default': 'http', 'levels': ('extraction', 'http', 'mpv'), 'resolve_embeds': True},
     'animegg': {'name': 'AnimeGG', 'title_candidates': True, 'slug_episode': True, 'identity': 'metadata', 'combined': True, 'default': 'http', 'levels': ('extraction', 'http', 'mpv'), 'resolve_embeds': True},
     'anizone': {'name': 'AniZone', 'identity': 'metadata', 'combined': True, 'default': 'http', 'levels': ('extraction', 'http', 'mpv'), 'catalogue_origin': 'site_or_fallback', 'catalogue_note': 'Usable episode IDs returned; origin not exposed. Episode 1 may be a fallback after a catalogue error; real stream resolution is independent evidence.'},
@@ -34,8 +33,6 @@ def valid_title_id(provider_id, value):
             return False
     if provider_id in ('reanime', 'animepahe', 'anizone', 'animegg', 'gotaku'):
         return bool(re.fullmatch(r'[a-zA-Z0-9_-]{1,200}', value))
-    if provider_id == 'movies':
-        return bool(re.fullmatch(r'(?:movie|tv):[1-9][0-9]*', value))
     if provider_id == 'anipm':
         return bool(re.fullmatch(r'(?:mal-)?[1-9][0-9]*', value))
     return bool(re.fullmatch(r'[1-9][0-9]*', value))

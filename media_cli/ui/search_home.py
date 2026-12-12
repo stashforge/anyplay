@@ -36,7 +36,7 @@ class SearchHomeState:
             self.focus = (self.focus - 1) % (len(self.menu) + 1)
         elif key in ("UP", "DOWN"):
             if self.focus:
-                self.focus = max(1, min(len(self.menu), self.focus + (-1 if key == "UP" else 1)))
+                self.focus = (self.focus - 1 + (-1 if key == "UP" else 1)) % len(self.menu) + 1
                 return None
             if self.history and (key == "UP" or self.history_index >= 0):
                 if self.history_index == -1:
@@ -93,8 +93,6 @@ def search_tagline(provider: str, provider_type: str) -> str:
         return "Find a torrent and choose what to play."
     if provider_type == "donghua":
         return "Find a donghua and watch or download it."
-    if provider_type in ("movie", "movies"):
-        return "Find a movie or show to watch or download."
     if provider.casefold() == "anilist":
         return "Find anime and manage AniList."
     if provider.casefold() == "animethemes":

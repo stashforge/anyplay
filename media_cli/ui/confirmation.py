@@ -88,21 +88,6 @@ def confirm_view_action(
             flags, ui, view.prompt, rows, selected_index=selected_index, question=question, input_fn=input_fn,
         )
 
-    if presentation is None:
-        from ..state.theme import MINT_SCREEN_THEME
-        from .detail_panel import render_detail_lines
-        from .view_model import resolve_details
-        theme = MINT_SCREEN_THEME
-        def details(index, width):
-            item = view.items[index] if 0 <= index < len(view.items) else None
-            fields = resolve_details(view.details, item.details if item else None)
-            return render_detail_lines(primary=fields.title, secondary=fields.secondary,
-                                       details=fields.metadata, width=width, theme=theme)
-        from .screen_chrome import list_header_context
-        title, badge, _context = list_header_context(view.screen_title or view.prompt, view.context, badge=view.screen_badge)
-        presentation = {"screen_title": title, "badge": badge, "layout": "top",
-                        "info_fn": details, "shortcuts_fn": lambda _index: ()}
-
     from .view_picker import active_view_session, run_view_session
     from .view_session import ExitSession, UiEvent, ViewSession
 
@@ -134,7 +119,10 @@ def confirm_view_action(
         frame.position = deepcopy(source_frame.position)
         frame.picker_state = deepcopy(source_frame.picker_state)
     session.position.selected_id = item_id
-    result = run_view_session(flags, ui, session, picker=pick, theme=theme)
+    result = run_view_session(
+        flags, ui, session, picker=pick if presentation is not None else None, theme=theme,
+        confirmation_question=question if presentation is None else None,
+    )
     if type(result) is not bool:
         raise TypeError("Confirmation must return a boolean decision")
     return result

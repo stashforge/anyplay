@@ -43,8 +43,6 @@ def read_json_response(response, max_bytes=MAX_API_JSON_BYTES):
 
 def search_failure_message(source, exc):
     source = sanitize_terminal_text(source or "Search")
-    if type(exc).__name__ == "TMDBError":
-        return str(exc)
     if isinstance(exc, urllib.error.HTTPError):
         import http.client
         reason = getattr(exc, "reason", None) or http.client.responses.get(exc.code, "")

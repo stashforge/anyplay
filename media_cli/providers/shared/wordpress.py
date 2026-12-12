@@ -72,6 +72,13 @@ class EpisodePage:
 
 
 def fetch_html(url: str, *, timeout: int = 8) -> str:
+    from ...services.request_deadline import has_request_deadline
+    if has_request_deadline():
+        from ...services.browser_access.integration import normal_response
+        result = normal_response(url, timeout=timeout)
+        if not 200 <= result.status < 300:
+            raise urllib.error.HTTPError(url, result.status, "Background HTTP request failed", None, None)
+        return result.body
     request = urllib.request.Request(
         url,
         headers={"User-Agent": UA},

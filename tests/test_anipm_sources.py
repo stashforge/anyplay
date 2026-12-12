@@ -87,11 +87,13 @@ def test_gateway_expiring_during_resolution_is_rejected(handshake):
 
 @pytest.mark.parametrize("html", ["", '<script id="anipm-embed-config">invalid</script>',
                                   '<script id="anipm-embed-config">{}</script>'])
-def test_missing_nonce_stops_before_token_request(handshake, html):
+def test_missing_nonce_uses_bootstrap_only_when_old_config_is_absent(handshake, html):
     provider, calls, _, _ = handshake
     provider._request_html = lambda *a, **kw: html
     assert provider.episode_sources("20", "1") is None
-    assert not calls
+    assert len(calls) == (1 if not html else 0)
+    if calls:
+        assert urlsplit(calls[0][0]).path == "/api/anime/ani/20"
 
 
 @pytest.mark.parametrize("key,value", [("source", None), ("source", "javascript:bad"), ("kind", "unknown")])

@@ -8,7 +8,7 @@ from typing import Any
 from urllib.parse import quote, urlencode, urljoin
 
 from ..services.http import UA, request_json
-from .shared.anipm_sources import request_html, resolve
+from .shared.anipm_sources import request_html, request_playback_json, resolve
 from .shared.models import normalize_episode_sources
 from .shared.schema import build_catalog, build_episode, build_title
 
@@ -225,6 +225,10 @@ class AniPMProvider:
         records = payload.get("data") if isinstance(payload, dict) else None
         return _catalog(identity, ttype, records if isinstance(records, list) else None)
 
+    def _playback_json(self, url, **kwargs):
+        fetch = request_playback_json if self._request_json is request_json else self._request_json
+        return fetch(url, **kwargs)
+
     def episode_sources(self, provider_id: str, episode: str, ttype: str = "sub") -> dict[str, Any] | None:
         identity = _title_id(provider_id)
         episode = _episode_id(episode)
@@ -233,7 +237,7 @@ class AniPMProvider:
             return None
         try:
             payload = resolve(identity, episode, language, fetch_html=self._request_html,
-                              fetch_json=self._request_json, clock=self._clock)
+                              fetch_json=self._playback_json, clock=self._clock)
         except Exception as exc:
             _logger.warning("AniPM stream resolution failed (%s)", type(exc).__name__)
             return None
@@ -255,7 +259,7 @@ class AniPMProvider:
         def channel_source(channel):
             return resolve(identity, episode, "dub" if channel.startswith("dub") else "sub",
                            hardsub=channel.endswith("hard"), fetch_html=self._request_html,
-                           fetch_json=self._request_json, clock=self._clock)
+                           fetch_json=self._playback_json, clock=self._clock)
 
         return collect_mirrors(payload, language, availability, resolve_channel=channel_source,
                                fetch_playlist=self._request_html)

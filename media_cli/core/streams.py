@@ -49,6 +49,17 @@ def resolve_source(source, silent=False):
     return resolver.resolve_source(source, silent=silent)
 
 
+def _resolve_with_budget(source, provider_id, *, silent=False):
+    from ..services.request_deadline import playback_budget
+    def resolve():
+        return resolve_source(source, silent=True) if silent else resolve_source(source)
+    # Native torrent discovery has its own longer process deadline.
+    if str(source.get("type") or "").lower() == "torrent" or source.get("torrent"):
+        return resolve()
+    with playback_budget(provider_key(provider_id), "mirror"):
+        return resolve()
+
+
 def is_fixed_resolution(src: dict) -> bool:
     res = str(src.get("resolution") or "").strip().lower()
     name = str(src.get("sourceName") or "").strip().lower()
@@ -681,8 +692,7 @@ def start_bg_resolve(
     with _streams_lock:
         batch = _foreground_batches.pop((stream_key, ep_data_version), None)
     if batch is None:
-        resolver = resolve_source
-        batch = SourceBatch(lambda source: resolver(source, silent=True))
+        batch = SourceBatch(lambda source: _resolve_with_budget(source, provider_id, silent=True))
 
     def worker_body():
         nonlocal sources
@@ -914,7 +924,7 @@ def fetch_episode_stream(show_id, ep_number, ttype="sub", quality="best", provid
 
     from .source_batch import SourceBatch, source_identity
 
-    batch = SourceBatch(resolve_source, cancel_check=cancelled)
+    batch = SourceBatch(lambda source: _resolve_with_budget(source, provider_id), cancel_check=cancelled)
     errors = []
     candidates = []
     deadline = None

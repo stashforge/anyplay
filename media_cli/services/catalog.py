@@ -5,6 +5,8 @@ from __future__ import annotations
 import concurrent.futures
 import logging
 import threading
+import time
+from contextlib import nullcontext
 from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -34,6 +36,7 @@ from ..providers.shared.models import (
 )
 from ..services.http import request_json as _req
 from .requirements import require_provider_operation
+from .timeout_policy import PROVIDER_REQUEST_SECONDS
 from ..ui.display import with_loading
 
 _logger = logging.getLogger(__name__)
@@ -364,10 +367,22 @@ def _perform_catalog_fetch(show: dict, ttype: str, status_cb: Callable[[str], No
     return []
 
 
-def _fetch_catalog_snapshot(show: dict, ttype: str, status_cb: Callable[[str], None] | None, status_msg: str | None) -> PreparedEpisodeSelection:
+def _fetch_catalog_snapshot(show: dict, ttype: str, status_cb: Callable[[str], None] | None, status_msg: str | None,
+                            request_deadline: float | None = None) -> PreparedEpisodeSelection:
+    from .request_deadline import request_budget
     before = deepcopy(show)
-    ids = _perform_catalog_fetch(show, ttype, status_cb, status_msg)
-    return PreparedEpisodeSelection(show, tuple(ids), before, ttype)
+    began = time.monotonic()
+    budget = max(0, request_deadline - began) if request_deadline is not None else None
+    if budget is not None:
+        _logger.debug("Catalog request deadline started: provider=%s budget_seconds=%.3f", title_provider_key(show), budget)
+    try:
+        with request_budget(budget) if budget is not None else nullcontext():
+            ids = _perform_catalog_fetch(show, ttype, status_cb, status_msg)
+        return PreparedEpisodeSelection(show, tuple(ids), before, ttype)
+    finally:
+        if budget is not None:
+            _logger.debug("Catalog request deadline ended: provider=%s elapsed_ms=%.1f", title_provider_key(show),
+                          (time.monotonic() - began) * 1000)
 
 
 def _forget_catalog_task(task_key: tuple[str, str], future: concurrent.futures.Future) -> None:
@@ -432,7 +447,13 @@ def _ensure_episode_ids(show: dict, ttype: str, status_cb: Callable[[str], None]
         fut = _in_flight_catalog_tasks.get(task_key)
         if fut is None or fut.done():
             snapshot = deepcopy(show)
-            fut = _catalog_executor.submit(_fetch_catalog_snapshot, snapshot, ttype, status_cb, status_msg)
+            if p_key in {"reanime", "anidbapp"}:
+                # Bound the worker itself, including time already spent queued.
+                deadline = time.monotonic() + min(PROVIDER_REQUEST_SECONDS, wait_timeout)
+                fut = _catalog_executor.submit(_fetch_catalog_snapshot, snapshot, ttype, status_cb, status_msg,
+                                               request_deadline=deadline)
+            else:
+                fut = _catalog_executor.submit(_fetch_catalog_snapshot, snapshot, ttype, status_cb, status_msg)
             _in_flight_catalog_tasks[task_key] = fut
             created = True
     # Register outside the lock: an already-finished future runs this inline.
@@ -503,7 +524,9 @@ def get_episode_data(show_id: str, ep: str, ttype: str = "sub", provider_id: str
     provider_id = provider_key(provider_id)
     require_provider_operation(provider_id, "sources")
     try:
-        return get_provider(provider_id, _req).episode_sources(show_id, ep, ttype)
+        from .request_deadline import playback_budget
+        with playback_budget(provider_id, "metadata"):
+            return get_provider(provider_id, _req).episode_sources(show_id, ep, ttype)
     except ProviderDependencyError:
         raise
     except Exception as e:

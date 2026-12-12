@@ -63,6 +63,11 @@ def run_history_check(*, manual=False):
             return success
 
         history = storage.load_history()
+        if not manual:
+            from ..domain.history import history_refresh_priority
+            import time
+            queue_now = time.time()
+            history = sorted(history, key=lambda row: history_refresh_priority(row, now=queue_now))
         for entry in history:
             if history_entry_category(entry) in ("Active", "Up to date"):
                 before_event = entry.get("show", {}).get("_release_notification")

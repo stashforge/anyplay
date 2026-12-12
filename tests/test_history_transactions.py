@@ -15,6 +15,7 @@ def history(monkeypatch):
                for i in range(3)]
     monkeypatch.setattr(storage, "_history_cache", deepcopy(entries))
     monkeypatch.setattr(storage, "is_incognito", lambda: False)
+    storage._atomic_write_json(storage.paths.HISTORY_PATH, entries)
     return entries
 
 
@@ -35,6 +36,7 @@ def test_delayed_save_cannot_overwrite_other_titles(history, monkeypatch):
             if not release.wait(3):
                 raise RuntimeError("Test did not release history save")
         writes.append(deepcopy(data))
+        storage.atomic_write_json(path, data, **kwargs)
 
     def run(entries):
         try:
@@ -77,7 +79,8 @@ def test_refresh_of_old_snapshot_does_not_rewind_playback_progress(history, monk
     latest = deepcopy(history)
     latest[0]["episode"] = "11"
     monkeypatch.setattr(storage, "_history_cache", latest)
-    monkeypatch.setattr(storage, "_atomic_write_json", lambda *a, **kw: None)
+    storage.atomic_write_json(storage.paths.HISTORY_PATH, latest)
+    monkeypatch.setattr(storage, "_atomic_write_json", lambda *a, **kw: storage.atomic_write_json(*a, **kw))
     storage.patch_history_entry_state(stale)
     entry = storage.load_history()[0]
     assert entry["episode"] == "11"
@@ -88,7 +91,8 @@ def test_stale_flags_cannot_erase_a_known_new_release(history, monkeypatch):
     latest = deepcopy(history)
     latest[0] = refreshed(history[0])
     monkeypatch.setattr(storage, "_history_cache", latest)
-    monkeypatch.setattr(storage, "_atomic_write_json", lambda *a, **kw: None)
+    storage.atomic_write_json(storage.paths.HISTORY_PATH, latest)
+    monkeypatch.setattr(storage, "_atomic_write_json", lambda *a, **kw: storage.atomic_write_json(*a, **kw))
     stale = refreshed(history[0])
     stale.update(was_caught_up=False, has_new_release=False)
     storage.patch_history_entry_state(stale)
@@ -114,7 +118,7 @@ def test_episode_mapping_does_not_hold_history_lock(history, monkeypatch, tmp_pa
     monkeypatch.setattr(storage, "episode_id_for_progress", mapping)
     monkeypatch.setattr(storage.paths, "STATE_DIR", str(tmp_path))
     monkeypatch.setattr(storage, "load_config", lambda: {})
-    monkeypatch.setattr(storage, "_atomic_write_json", lambda *a, **kw: None)
+    monkeypatch.setattr(storage, "_atomic_write_json", lambda *a, **kw: storage.atomic_write_json(*a, **kw))
     storage.write_history_progress(history[0]["show"], 11, "sub")
     entries = {entry["show"]["_id"]: entry for entry in storage.load_history()}
     assert entries["0"]["episode"] == "11"
@@ -124,7 +128,7 @@ def test_episode_mapping_does_not_hold_history_lock(history, monkeypatch, tmp_pa
 def test_enrichment_only_patches_owned_fields(history, monkeypatch):
     from media_cli.core.enrichment import _persist_enrichment_state
 
-    monkeypatch.setattr(storage, "_atomic_write_json", lambda *a, **kw: None)
+    monkeypatch.setattr(storage, "_atomic_write_json", lambda *a, **kw: storage.atomic_write_json(*a, **kw))
     storage.patch_history_entry_state(refreshed(history[0]))
     stale_show = deepcopy(history[0]["show"])
     stale_show["_enrichment_attempted"] = True

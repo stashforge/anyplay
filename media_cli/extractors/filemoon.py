@@ -27,12 +27,14 @@ class FilemoonExtractor(BaseExtractor):
         name: str = "",
         priority: int = 2,
         subtitles: list[dict] | None = None,
+        headers: dict[str, str] | None = None,
+        referer: str | None = None,
     ) -> list[dict]:
         parsed = urllib.parse.urlparse(url)
         origin = f"{parsed.scheme}://{parsed.netloc}"
-        referer = f"{origin}/"
+        request_headers = {"Origin": origin, **(headers or {})}
 
-        html = self.fetch_page(url, referer=url, headers={"Origin": origin})
+        html = self.fetch_page(url, referer=referer or url, headers=request_headers)
         if not html:
             return []
 
@@ -78,7 +80,7 @@ class FilemoonExtractor(BaseExtractor):
 
         if sub_url:
             try:
-                sub_data = self.fetch_page(sub_url, referer=url, headers={"Origin": origin}, timeout=6)
+                sub_data = self.fetch_page(sub_url, referer=url, headers=request_headers, timeout=6)
                 if sub_data:
                     sub_json = json.loads(sub_data)
                     if isinstance(sub_json, list):
@@ -95,8 +97,9 @@ class FilemoonExtractor(BaseExtractor):
         stream_name = name or self.name
         return self.extract_m3u8(
             master_url,
-            referer=referer,
+            referer=f"{origin}/",
             origin=origin,
+            headers=request_headers,
             name=stream_name,
             priority=priority,
             subtitles=extracted_subs,

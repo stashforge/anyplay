@@ -8,7 +8,7 @@ from typing import Any
 from .constants import APP_NAME, LEGACY_APP_NAMES
 
 _PROVIDER_ALIASES = {"anidbapp": "anidb"}
-RETIRED_PROVIDERS = frozenset({"miruro", "mkissa", "allanime", "senshi"})
+RETIRED_PROVIDERS = frozenset({"miruro", "mkissa", "allanime", "senshi", "movies"})
 
 
 class _RegistryDict(dict):

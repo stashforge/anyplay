@@ -77,3 +77,13 @@ def test_table_cache_is_bounded_and_distinguishes_text_roles():
     for i in range(1100):
         table.render({'name': str(i)}, theme=MINT_SCREEN_THEME)
     assert len(table._render_cache) == 1024
+
+
+def test_shared_gap_expands_without_dropping_columns():
+    columns = [Column('title', 'Title', 28, optional=False), Column('count', 'Count', 5)]
+    rows = [dict(title='Example', count='12')]
+    wide = Table(columns, rows, 60, stretch='title')
+    tight = Table(columns, rows, 40, stretch='title')
+    assert wide.gap == 8
+    assert tight.gap == 4
+    assert wide.columns == tight.columns

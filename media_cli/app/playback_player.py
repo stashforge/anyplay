@@ -126,6 +126,30 @@ def _numeric_prop(props: dict, *names: str) -> float | None:
     return None
 
 
+class ContinuousPlaybackGate:
+    """Count observed playback, excluding pauses, buffering and seek jumps."""
+    def __init__(self):
+        self.seconds = 0.0
+        self.previous = None
+
+    def update(self, props, now):
+        position = _numeric_prop(props, "playback-time", "time-pos")
+        sample = (now, position, props.get("_seek_serial", 0), props.get("_auto_skip_serial", 0))
+        previous, self.previous = self.previous, sample
+        if previous is None or position is None or previous[1] is None:
+            return False
+        elapsed, advanced = now - previous[0], position - previous[1]
+        auto_skip = sample[3] != previous[3]
+        if sample[2] != previous[2] or (not auto_skip and (advanced < -0.5 or advanced > max(3.0, elapsed * 3))):
+            self.seconds = 0.0
+            return False
+        if props.get("pause") or props.get("paused-for-cache") or auto_skip:
+            return self.seconds >= 120.0
+        if 0 < elapsed <= 2.5 and advanced > 0:
+            self.seconds += elapsed
+        return self.seconds >= 120.0
+
+
 class AdaptiveAutoDownloadController:
     """Hysteresis controller for background downloads during online playback."""
 
@@ -343,8 +367,6 @@ def trigger_background_auto_download(show_ctx, current_ep_index, episode_ids, tt
                         "episode_id": str(next_ep), "translation": ttype, "quality": quality},
         automatic=True,
     )
-    worker = get_global_worker(download_dir)
-
     def _log(message: str) -> None:
         try:
             item.logs.append(message)
@@ -352,49 +374,82 @@ def trigger_background_auto_download(show_ctx, current_ep_index, episode_ids, tt
         except Exception:
             pass
 
-    if _stream_is_local(current_stream):
-        worker.add_item(item)
+    # Keep the existing Android local-playback behavior; this gate uses desktop IPC.
+    if app_core.is_termux():
+        get_global_worker(download_dir).add_item(item)
         _log(f"Auto-download started for {playback_mod._fmt_ep(lbl_next)}")
         return
 
-    item.status = DownloadStatus.PAUSED
-    worker.add_item(item)
-    controller = AdaptiveAutoDownloadController(
-        start=lambda: worker.resume_item(item.id, message=""),
-        pause=lambda: worker.pause_item(item.id, message=""),
-        resume=lambda: worker.resume_item(item.id, message=""),
-        log=_log,
-    )
+    initial_player = app_core._ipc_player
+    expected_serial = getattr(initial_player, "_load_serial", 0) + 1
+    episode_at_start = ms.current_ep
 
     def _monitor():
+        queued = False
         try:
-            player = app_core._ipc_player
+            gate = ContinuousPlaybackGate()
+            worker = controller = None
+            player = None
+            serial = None
             missing_player_ticks = 0
-            while True:
-                proc = getattr(player, "process", None)
-                if proc is None:
-                    import threading as _threading
-                    if _threading.current_thread() is _threading.main_thread():
-                        break
-                    missing_player_ticks += 1
-                    if missing_player_ticks > 15:
-                        break
-                    time.sleep(_ADAPTIVE_MONITOR_INTERVAL_SECONDS)
-                    continue
-                if proc is not None and proc.poll() is not None:
+            while auto_download_mode(cfg, getattr(ms, "auto_download_next", None)) != "off":
+                candidate = app_core._ipc_player
+                proc = getattr(candidate, "process", None)
+                if ms.current_ep != episode_at_start:
                     break
-                with worker.lock:
-                    if item.status in (
-                        DownloadStatus.COMPLETED,
-                        DownloadStatus.FAILED,
-                        DownloadStatus.CANCELLED,
-                        DownloadStatus.SKIPPED,
-                    ):
+                if player is None:
+                    ready_serial = getattr(candidate, "_load_serial", 0)
+                    if proc is None or (candidate is initial_player and ready_serial < expected_serial):
+                        missing_player_ticks += 1
+                        if missing_player_ticks > 60:
+                            break
+                        time.sleep(_ADAPTIVE_MONITOR_INTERVAL_SECONDS)
+                        continue
+                    player, serial = candidate, ready_serial
+                if proc is None or proc.poll() is not None:
+                    break
+                if candidate is not player or getattr(candidate, "_load_serial", 0) != serial:
+                    if queued:
                         break
-                    controller.update(dict(getattr(player, "props", {}) or {}))
+                    player, serial = candidate, getattr(candidate, "_load_serial", 0)
+                    gate = ContinuousPlaybackGate()
+                props = dict(getattr(player, "props", {}) or {})
+                if not queued and gate.update(props, time.monotonic()):
+                    def start():
+                        nonlocal queued, worker, item
+                        worker = get_global_worker(download_dir)
+                        item = worker.add_item(item) or item
+                        queued = True
+                        _log(f"Auto-download started for {playback_mod._fmt_ep(lbl_next)}")
+
+                    if _stream_is_local(current_stream):
+                        start()
+                    else:
+                        controller = controller or AdaptiveAutoDownloadController(
+                            start=start,
+                            pause=lambda: worker.pause_item(item.id, message=""),
+                            resume=lambda: worker.resume_item(item.id, message=""),
+                            log=_log,
+                        )
+                        controller.update(props)
+                elif queued and controller is not None:
+                    controller.update(props)
+                if queued:
+                    with worker.lock:
+                        outcome = item.status
+                    if outcome in (DownloadStatus.COMPLETED, DownloadStatus.FAILED):
+                        message = (f"Downloaded {playback_mod._fmt_ep(lbl_next)}" if outcome == DownloadStatus.COMPLETED
+                                   else f"Download failed: {playback_mod._fmt_ep(lbl_next)}")
+                        player.send_cmd("show-text", message, 4000)
+                        break
+                    if outcome in (DownloadStatus.CANCELLED, DownloadStatus.SKIPPED):
+                        break
                 time.sleep(_ADAPTIVE_MONITOR_INTERVAL_SECONDS)
         except Exception:
             _logger.exception("Adaptive auto-download monitor failed")
+        finally:
+            if not queued:
+                bg_tasks.discard(task_key)
 
     import threading
     threading.Thread(target=_monitor, daemon=True).start()

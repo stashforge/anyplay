@@ -46,20 +46,23 @@ def resolve_ytdlp_embed(url: str, *, name: str, priority: int, ok, warn, subtitl
 
     for attempt in range(1, attempts + 1):
         try:
+            from ..services.request_deadline import remaining_timeout
+            attempt_timeout = remaining_timeout(extraction_timeout)
             process = subprocess.Popen(
                 command,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
             )
-            output = read_bounded_process_stdout(process, timeout=extraction_timeout)
+            output = read_bounded_process_stdout(process, timeout=attempt_timeout)
             if process.returncode != 0:
                 if b"Impersonate target" in output and b"not available" in output:
+                    attempt_timeout = remaining_timeout(extraction_timeout)
                     process = subprocess.Popen(
                         ["yt-dlp", "-j", "--no-warnings", url],
                         stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT,
                     )
-                    output = read_bounded_process_stdout(process, timeout=extraction_timeout)
+                    output = read_bounded_process_stdout(process, timeout=attempt_timeout)
                     if process.returncode == 0:
                         data = json.loads(output)
                         break

@@ -48,6 +48,10 @@ class BaseExtractor:
         if headers:
             req_headers.update(headers)
 
+        from ..services.request_deadline import has_request_deadline, remaining_timeout
+        bounded = has_request_deadline()
+        timeout = remaining_timeout(timeout)
+
         cffi_requests = optional_curl_requests()
         if cffi_requests is not None:
             try:
@@ -60,10 +64,20 @@ class BaseExtractor:
                     timeout=timeout,
                     verify=False,
                 )
-                return resp.text
+                try:
+                    remaining_timeout(timeout)
+                    return resp.text
+                finally:
+                    if bounded:
+                        resp.close()
             except Exception:
+                if bounded:
+                    raise
                 # Fall back to urllib if curl_cffi fails
                 pass
+
+        if bounded:
+            raise RuntimeError("Bounded extractor HTTP requires curl-cffi")
 
         req = urllib.request.Request(url, headers=req_headers)
         with urllib.request.urlopen(req, context=SSL_CTX, timeout=timeout) as response:

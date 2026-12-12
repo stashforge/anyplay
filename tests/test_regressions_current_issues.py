@@ -172,7 +172,7 @@ def test_background_auto_download_uses_provider_key(monkeypatch, tmp_path):
     monkeypatch.setattr("media_cli.media.local_proxy.start_local_proxy", start_proxy)
     fake_worker = FakeWorker()
     monkeypatch.setattr(playback_player.app_core, "is_online", lambda: True)
-    monkeypatch.setattr(playback_player.app_core, "is_termux", lambda: False)
+    monkeypatch.setattr(playback_player.app_core, "is_termux", lambda: True)
     monkeypatch.setattr(playback_player.app_core, "find_offline_file_for_episode", lambda *a, **k: None)
     monkeypatch.setattr(playback_player.app_core, "fetch_episode_stream", fake_fetch)
     monkeypatch.setattr(playback_player.app_core.storage, "get_default_download_dir", lambda: str(tmp_path))
@@ -221,7 +221,7 @@ def test_background_auto_download_prefers_provider_title_id(monkeypatch, tmp_pat
 
     fake_worker = FakeWorker()
     monkeypatch.setattr(playback_player.app_core, "is_online", lambda: True)
-    monkeypatch.setattr(playback_player.app_core, "is_termux", lambda: False)
+    monkeypatch.setattr(playback_player.app_core, "is_termux", lambda: True)
     monkeypatch.setattr(playback_player.app_core, "find_offline_file_for_episode", lambda *a, **k: None)
     monkeypatch.setattr(playback_player.app_core, "fetch_episode_stream", fake_fetch)
     monkeypatch.setattr(playback_player.app_core.storage, "get_default_download_dir", lambda: str(tmp_path))

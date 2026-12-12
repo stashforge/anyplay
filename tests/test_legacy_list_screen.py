@@ -251,3 +251,47 @@ def test_empty_cover_slot_uses_shared_placeholder(monkeypatch):
     legacy_list_frame('Results', ['Title'], [0], 0, width=80, height=40,
                       header='Title\nAlt\nTV\nGenres\nProvider\nEnter=open', poster=None)
     assert not calls
+
+
+def test_table_header_has_blank_row_above_in_both_layouts():
+    from media_cli.ui.list_screen import list_screen_frame
+    from media_cli.ui.list_selection import ListSelection
+    for bottom in (False, True):
+        state = ListSelection([('one', {'name': 'Demo'})], 'one', bottom=bottom)
+        rendered = list_screen_frame(state, 'Results', width=80, height=24, columns_header='Columns')
+        lines = [strip_ansi(line) for line in rendered.lines]
+        heading = next(index for index, line in enumerate(lines) if line.strip().startswith('Columns'))
+        assert heading >= 4
+        assert not lines[heading - 1].strip()
+        assert 'Demo' in lines[heading + 1]
+
+
+def test_history_responsive_tabs_wrap_stably_and_shortcuts_keep_readable_gaps():
+    from media_cli.ui.list_screen import list_screen_frame
+    from media_cli.ui.list_selection import ListSelection
+    from media_cli.ui.navigation_tabs import NavigationTabs
+    from media_cli.ui.view_model import ViewTab
+    from media_cli.core.terminal import display_width
+    labels = ('Active', 'Up to date', 'Completed', 'All')
+    hints = (('enter', 'open'), ('tab', 'next'), ('?', 'help'), ('esc', 'search'),
+             ('/', 'filter'), ('r', 'refresh title'), ('delete', 'delete'))
+    for width in (32, 48, 60, 80, 120):
+        headings = []
+        for active in labels:
+            state = ListSelection([('one', {'name': 'One'})], '', bottom=False)
+            state.result_count = 1 if active == 'Active' else 22
+            state.result_total = 50
+            tabs = NavigationTabs(tuple(ViewTab(label, label) for label in labels), active)
+            frame = list_screen_frame(state, 'Watch History', width=width, height=24,
+                tabs=tabs, columns_header='Title', shortcuts=hints, responsive_chrome=True)
+            plain = [strip_ansi(line) for line in frame.lines]
+            row = next(i for i, line in enumerate(plain) if line.strip() == 'Title')
+            headings.append(row)
+            assert plain[row-1] == ''
+            assert all(display_width(line) <= width-1 for line in plain)
+            if row == 5:
+                assert plain[3].lstrip().startswith(('Active', '…', 'Up to date', 'Completed', 'Done', 'All'))
+            else:
+                assert '            ' in plain[2]
+            assert 'enter open   tab next' in plain[-1] or width == 32
+        assert len(set(headings)) == 1

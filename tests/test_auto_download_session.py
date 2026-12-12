@@ -129,3 +129,102 @@ def test_android_completion_receives_session_mode_not_saved_config(monkeypatch, 
     )
     assert received[0]["auto_download_next"] == mode
     assert cfg == {"auto_download_next": "adaptive"}
+
+
+def test_continuous_playback_gate_waits_two_minutes_and_resets_seeks():
+    gate = playback_player.ContinuousPlaybackGate()
+    props = {'playback-time': 0, '_seek_serial': 0}
+    assert not gate.update(props, 0)
+    for second in range(1, 120):
+        props['playback-time'] = second
+        assert not gate.update(props, second)
+    props['playback-time'] = 120
+    assert gate.update(props, 120)
+    props.update({'_seek_serial': 1, 'playback-time': 125})
+    assert not gate.update(props, 121)
+    assert gate.seconds == 0
+
+
+def test_continuous_playback_excludes_pauses_buffering_and_auto_skip():
+    gate = playback_player.ContinuousPlaybackGate()
+    assert not gate.update({'playback-time': 10}, 0)
+    gate.update({'playback-time': 11}, 1)
+    gate.update({'playback-time': 11, 'pause': True}, 2)
+    gate.update({'playback-time': 11, 'paused-for-cache': True}, 3)
+    assert gate.seconds == 1
+    gate.update({'playback-time': 100, '_auto_skip_serial': 1}, 4)
+    assert gate.seconds == 1
+    gate.update({'playback-time': 101, '_auto_skip_serial': 1}, 5)
+    assert gate.seconds == 2
+    gate.update({'playback-time': 500, '_auto_skip_serial': 1}, 6)
+    assert gate.seconds == 0
+
+
+def test_download_header_indicator_reads_existing_worker(monkeypatch):
+    from media_cli.ui.player_screen import _download_indicator
+    monkeypatch.setattr('media_cli.media.download_worker.get_global_worker_if_started', lambda: None)
+    assert _download_indicator() == ''
+    item = DownloadItem('auto', 'Demo', 'Episode 2', '/tmp/demo.mkv', status=DownloadStatus.DOWNLOADING, progress=35)
+    monkeypatch.setattr('media_cli.media.download_worker.get_global_worker_if_started',
+                        lambda: SimpleNamespace(get_items=lambda: [item]))
+    assert _download_indicator() == '↓ 1'
+    item.status = DownloadStatus.COMPLETED
+    assert _download_indicator() == ''
+
+
+@pytest.mark.parametrize('local,expected_start', [(False, 125), (True, 120)])
+@pytest.mark.parametrize('outcome', [DownloadStatus.COMPLETED, DownloadStatus.FAILED])
+def test_desktop_auto_download_defers_queue_and_osd_until_watch_and_cache(monkeypatch, tmp_path, local, expected_start, outcome):
+    core = playback_player.app_core
+    clock, jobs, queued, messages, created = [0], [], [], [], []
+    props = {'playback-time': 0, 'demuxer-cache-duration': 45}
+    player = SimpleNamespace(_load_serial=1, props=props, process=SimpleNamespace(poll=lambda: None),
+                             send_cmd=lambda *args: messages.append(args))
+    worker = SimpleNamespace(lock=threading.RLock())
+    def add(item):
+        queued.append((clock[0], item))
+        item.status = outcome
+    worker.add_item = add
+    monkeypatch.setattr(core, '_ipc_player', None)
+    monkeypatch.setattr(core, 'is_online', lambda: True)
+    monkeypatch.setattr(core, 'is_termux', lambda: False)
+    monkeypatch.setattr(core, 'find_offline_file_for_episode', lambda *a: None)
+    monkeypatch.setattr('media_cli.media.download_worker.get_global_worker',
+                        lambda *a: created.append(clock[0]) or worker)
+    class Thread:
+        def __init__(self, target, **kwargs):
+            jobs.append(target)
+        def start(self):
+            pass
+    monkeypatch.setattr(threading, 'Thread', Thread)
+    monkeypatch.setattr(playback_player.time, 'monotonic', lambda: clock[0])
+    def sleep(seconds):
+        clock[0] += 1
+        assert clock[0] <= 126, 'Download gate never completed'
+        props['playback-time'] = clock[0]
+        props['demuxer-cache-duration'] = 100 if clock[0] >= 125 else 45
+    monkeypatch.setattr(playback_player.time, 'sleep', sleep)
+    ms = MachineState(current_ep='1', show_title='Demo', auto_download_next='adaptive')
+    playback_player.trigger_background_auto_download(
+        {'_id': 'demo', '_provider': 'anipm', 'name': 'Demo'}, 0, ['1', '2'], 'sub',
+        {'download_dir': str(tmp_path)}, ms, current_stream={'is_local': local})
+    assert not queued and not created and not messages
+    monkeypatch.setattr(core, '_ipc_player', player)
+    jobs[0]()
+    assert created == [expected_start]
+    assert queued[0][0] == expected_start
+    message = 'Downloaded EP 2' if outcome == DownloadStatus.COMPLETED else 'Download failed: EP 2'
+    assert messages == [('show-text', message, 4000)]
+
+
+def test_shared_header_count_precedes_provider_and_excludes_paused(monkeypatch):
+    from media_cli.ui.screen_chrome import screen_header
+    items = [DownloadItem(str(index), 'Demo', 'Episode 2', f'/tmp/{index}.mkv', status=status)
+             for index, status in enumerate([DownloadStatus.DOWNLOADING, DownloadStatus.RESOLVING, DownloadStatus.PAUSED])]
+    monkeypatch.setattr('media_cli.media.download_worker.get_global_worker_if_started',
+                        lambda: SimpleNamespace(get_items=lambda: items))
+    heading, _ = screen_header('History · Details', width=100, badge='AniPM')
+    assert heading.text.endswith('↓ 2 · AniPM')
+    assert len(heading.text) == 100
+    heading, _ = screen_header('Download Manager', width=100)
+    assert heading.text.endswith('↓ 2')

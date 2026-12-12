@@ -7,6 +7,7 @@ License: Apache-2.0 (retained per upstream attribution requirements)
 from __future__ import annotations
 
 import json
+import io
 import logging
 import re
 import threading
@@ -23,7 +24,6 @@ from .shared.gotaku_crypto import (
     DEFAULT_API_SEED,
     DEFAULT_API_VERSION,
     DEFAULT_HKDF_INFO,
-    DEFAULT_MANIFEST_SEED,
     b64url_decode,
     build_manifest_handshake_request,
     decrypt_api_body,
@@ -61,6 +61,7 @@ def _api_headers(referer: str = _BASE_URL) -> dict[str, str]:
     return {
         "User-Agent": _USER_AGENT,
         "Accept": "application/json",
+        "Accept-Language": "en-US,en;q=0.9",
         "Referer": referer,
         "Sec-Fetch-Dest": "empty",
         "Sec-Fetch-Mode": "cors",
@@ -100,6 +101,48 @@ class GotakuProvider:
         self._api_pacing_lock = threading.Lock()
         self._last_api_request_time = 0.0
         self._min_request_interval = 0.4
+
+    def _request(self, request, *, timeout):
+        """Keep bytes intact and retry connection failures with an alternate TLS client."""
+        from ..services.request_deadline import has_request_deadline, remaining_timeout
+
+        if not has_request_deadline():
+            try:
+                with urllib.request.urlopen(request, context=SSL_CTX_SECURE, timeout=timeout) as response:
+                    body = response.read()
+                    url = response.geturl() if hasattr(response, "geturl") else request.full_url
+                    headers = getattr(response, "headers", {})
+                    status = getattr(response, "status", 200)
+                result = io.BytesIO(body)
+                result.geturl = lambda: url
+                result.headers, result.status = headers, status
+                return result
+            except urllib.error.HTTPError:
+                # Preserve upgrade-required and WAF responses for existing logic.
+                raise
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+                _logger.debug("Gotaku primary HTTP failed; trying curl once: %s", exc)
+
+        from curl_cffi import requests
+        response = requests.request(
+            request.get_method(), request.full_url, data=request.data,
+            headers=dict(request.header_items()), impersonate="chrome",
+            timeout=remaining_timeout(timeout),
+        )
+        try:
+            remaining_timeout(timeout)
+            body = response.content
+            headers = response.headers
+            if not 200 <= response.status_code < 300:
+                raise urllib.error.HTTPError(request.full_url, response.status_code, "Gotaku HTTP request failed",
+                                             headers, io.BytesIO(body))
+            result = io.BytesIO(body)
+            final_url = str(response.url)
+            result.geturl = lambda: final_url
+            result.headers, result.status = headers, response.status_code
+            return result
+        finally:
+            response.close()
 
     @property
     def base_url(self) -> str:
@@ -160,7 +203,7 @@ class GotakuProvider:
                     f"{_BASE_URL}/",
                     headers={"User-Agent": _USER_AGENT, "Accept": "text/html"},
                 )
-                with urllib.request.urlopen(req, context=SSL_CTX_SECURE, timeout=10) as resp:
+                with self._request(req, timeout=10) as resp:
                     html = resp.read().decode("utf-8", errors="ignore")
 
                 match = _MAIN_JS_REGEX.search(html)
@@ -174,7 +217,7 @@ class GotakuProvider:
                     js_url,
                     headers={"User-Agent": _USER_AGENT, "Referer": f"{_BASE_URL}/"},
                 )
-                with urllib.request.urlopen(js_req, context=SSL_CTX_SECURE, timeout=15) as resp:
+                with self._request(js_req, timeout=15) as resp:
                     js_code = resp.read().decode("utf-8", errors="ignore")
 
                 creds = extract_credentials_from_bundle(js_code)
@@ -188,7 +231,7 @@ class GotakuProvider:
                     f"{_API_URL}/auth/me?k={ver}",
                     headers=_api_headers(f"{_BASE_URL}/browse"),
                 )
-                with urllib.request.urlopen(oracle_req, context=SSL_CTX_SECURE, timeout=10) as resp:
+                with self._request(oracle_req, timeout=10) as resp:
                     oracle_body = resp.read()
 
                 decrypted = decrypt_api_body(oracle_body, version=ver, seed=seed, info=info)
@@ -217,7 +260,7 @@ class GotakuProvider:
 
         try:
             req = urllib.request.Request(target_url, headers=headers)
-            with urllib.request.urlopen(req, context=SSL_CTX_SECURE, timeout=15) as resp:
+            with self._request(req, timeout=15) as resp:
                 body = resp.read()
         except urllib.error.HTTPError as err:
             if err.code == 426 and not is_retry:  # Upgrade Required
@@ -284,7 +327,6 @@ class GotakuProvider:
             ("q", query),
             ("limit", "28"),
             ("page", str(max(1, actual_page))),
-            ("sort", "trending_week"),
         ]
         lang = actual_ttype.strip().lower()
         if lang == "dub":
@@ -293,11 +335,11 @@ class GotakuProvider:
         url = f"{_API_URL}/titles?{urllib.parse.urlencode(params)}"
         req = urllib.request.Request(url, headers=_api_headers(f"{_BASE_URL}/browse"))
         try:
-            with urllib.request.urlopen(req, context=SSL_CTX_SECURE, timeout=12) as resp:
+            with self._request(req, timeout=12) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception as exc:
             _logger.debug("Gotaku search failed: %s", exc)
-            return []
+            raise
 
         items = data.get("data") if isinstance(data, dict) else None
         if not isinstance(items, list):
@@ -341,7 +383,7 @@ class GotakuProvider:
         url = f"{_API_URL}/titles/{urllib.parse.quote(slug)}"
         req = urllib.request.Request(url, headers=_api_headers(f"{_BASE_URL}/title/{slug}"))
         try:
-            with urllib.request.urlopen(req, context=SSL_CTX_SECURE, timeout=12) as resp:
+            with self._request(req, timeout=12) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
         except Exception as exc:
             _logger.debug("Gotaku get_title failed for %s: %s", slug, exc)
@@ -551,7 +593,7 @@ class GotakuProvider:
                 embed_url,
                 headers={"User-Agent": _USER_AGENT, "Referer": watch_ref},
             )
-            with urllib.request.urlopen(req, context=SSL_CTX_SECURE, timeout=12) as resp:
+            with self._request(req, timeout=12) as resp:
                 embed_html = resp.read().decode("utf-8", errors="ignore")
         except Exception as exc:
             _logger.debug("Gotaku embed page fetch failed: %s", exc)
@@ -577,7 +619,7 @@ class GotakuProvider:
                     "Referer": embed_url,
                 },
             )
-            with urllib.request.urlopen(m_req, context=SSL_CTX_SECURE, timeout=12) as resp:
+            with self._request(m_req, timeout=12) as resp:
                 enc_response = resp.read().decode("ascii", errors="ignore").strip()
 
             manifest = decrypt_manifest_response(enc_response, nonce)
@@ -611,7 +653,7 @@ class GotakuProvider:
                 stream_url,
                 headers={"User-Agent": _USER_AGENT, "Referer": f"{_BASE_URL}/", "Accept": "*/*"},
             )
-            with urllib.request.urlopen(req, context=SSL_CTX_SECURE, timeout=10) as resp:
+            with self._request(req, timeout=10) as resp:
                 final_stream_url = resp.geturl()
                 master_body = resp.read()
 

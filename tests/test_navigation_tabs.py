@@ -74,3 +74,13 @@ def test_tab_state_is_immutable():
     value = tabs((ViewTab("a", "A"),), "a")
     with pytest.raises(FrozenInstanceError):
         value.active_id = "b"
+
+
+def test_right_aligned_tabs_preserve_window_and_fill_available_width():
+    from media_cli.core.terminal import display_width
+    value = tabs((ViewTab('a', 'Active'), ViewTab('b', 'All')), 'a')
+    content = value.right_content(30)
+    assert display_width(content.text) == 30
+    assert content.text.endswith('Active    All')
+    assert content.runs[0].role == 'muted'
+    assert 'Active' in value.right_content(10).text

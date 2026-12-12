@@ -1,5 +1,7 @@
 """Lightweight two-line transfer queue. No system metrics or download ownership."""
 
+from .table_layout import COLUMN_GAP, DATA_ROW, HEADER_ROW, column_gap, content_width, table_padding
+
 import os
 import re
 import textwrap
@@ -10,7 +12,8 @@ from ..state.theme import MINT_SCREEN_THEME
 from ..torrents.ranking import decimal_size
 from .styled_text import StyledText, TextRun, fit_styled_text
 
-TABS = ("all", "active", "completed", "failed")
+SUMMARY_TAB_GAP = 12
+TABS = ("active", "completed", "failed", "all")
 ACTIVE = {"downloading", "resolving", "queued", "paused"}
 DONE = {"completed", "skipped"}
 FAILED = {"failed", "cancelled"}
@@ -66,6 +69,7 @@ class Transfer:
     engine: str
     error: str
     logs: tuple[str, ...]
+    completed_at: float = 0.0
 
     @property
     def role(self):
@@ -113,24 +117,226 @@ def snapshots(worker, log_id=None):
                     tuple(sanitize_terminal_text(line) for line in list(getattr(item, "logs", ()))[-2000:])
                     if str(getattr(item, "id", index)) == log_id
                     else (),
+                    getattr(item, "completed_at", 0),
                 )
             )
         return tuple(result)
 
 
 def filtered(items, tab):
+    """Presentation order only; queue ownership and identities stay unchanged."""
+    import math
+    indexed = list(enumerate(items))
     if tab == "active":
-        return tuple(item for item in items if item.status in ACTIVE)
-    if tab == "completed":
-        return tuple(item for item in items if item.status in DONE or item.status == "seeding")
-    if tab == "failed":
-        return tuple(item for item in items if item.status in FAILED)
-    return items
+        indexed = [(i, item) for i, item in indexed if item.status in ACTIVE]
+    elif tab == "completed":
+        indexed = [(i, item) for i, item in indexed if item.status in DONE or item.status == "seeding"]
+    elif tab == "failed":
+        indexed = [(i, item) for i, item in indexed if item.status in FAILED]
+    def order(pair):
+        index, item = pair
+        if item.status in ACTIVE:
+            rank = 0 if item.status in {"downloading", "resolving"} else 1 if item.status == "queued" else 2
+            return rank, 0, index
+        try:
+            stamp = float(item.completed_at or 0)
+            stamp = stamp if math.isfinite(stamp) and stamp > 0 else 0
+        except (TypeError, ValueError):
+            stamp = 0
+        return 3, -stamp, -index
+    return tuple(item for _i, item in sorted(indexed, key=order))
+
+
+def queue_shortcuts(width, selected=None):
+    """Choose complete hints by priority, without truncating lower-value hints."""
+    priority = [("enter", "open"), ("tab", "next"), ("?", "help"), ("esc", "back")]
+    if selected:
+        if selected.status in ACTIVE:
+            priority.append(("p", "resume" if selected.status == "paused" else "pause"))
+        elif selected.status in FAILED:
+            priority.append(("r", "retry"))
+        if selected.status in ACTIVE - {"paused"}:
+            priority.append(("s", "cancel"))
+        priority.append(("x", "remove"))
+    priority.extend((("↑↓", "move"), ("1–4", "tabs"), ("+−", "concurrency"), ("q", "quit")))
+    from .screen_chrome import prioritized_shortcuts
+    return prioritized_shortcuts(width, priority)
 
 
 def progress_bar(percent, width):
     filled = min(width, max(0, round(width * percent / 100)))
-    return StyledText((TextRun("━" * filled, "success"), TextRun("─" * (width - filled), "muted")))
+    return StyledText((TextRun("█" * filled, "success"), TextRun("░" * (width - filled), "muted")))
+
+
+@dataclass(frozen=True)
+class DownloadTableRow(StyledText):
+    selected: bool = True
+
+
+def table_size(item):
+    if item.status in DONE or item.status == "seeding":
+        return rounded_size(item.done or item.total) if item.done or item.total else "—"
+    return rounded_size(item.done) + ("/" + rounded_size(item.total) if item.total else "") if item.done or item.total else "—"
+
+
+def table_reason(item):
+    return item.error or ("Cancelled" if item.status == "cancelled" else "—")
+
+
+class TableColumns(list):
+    """Column widths travel with their shared separator width."""
+    def __init__(self, values, gap):
+        super().__init__(values)
+        self.gap = gap
+
+
+def table_columns(width, tab="active", items=None, *, busy=None):
+    if busy is None:
+        busy = items is None or any(item.status in ACTIVE - {"paused"} for item in items)
+    items = () if items is None else items
+    if tab == "completed":
+        columns = [("size", 10), ("completed_at", 16)] if width >= 70 else [("size", 10)] if width >= 26 else []
+    elif tab == "failed":
+        reason_width = max(16, min(40, width // 3))
+        columns = [("reason", reason_width), ("failed_at", 16)] if width >= 80 else [("reason", reason_width)] if width >= 40 else [("reason", 10)] if width >= 24 else []
+    elif width >= 100:
+        columns = [("status", 11), ("progress", 17), ("size", 19), ("speed", 10), ("eta", 6)]
+    elif width >= 76:
+        columns = [("status", 11), ("progress", 15), ("speed", 10)]
+    elif width >= 50:
+        columns = [("status", 8), ("progress", 12), ("speed", 9)]
+    elif width >= 36:
+        columns = [("progress", 10), ("status", 7)]
+    elif width >= 24:
+        columns = [("progress", 4), ("status", 5)]
+    elif width >= 10:
+        columns = [("progress", 4)]
+    else:
+        columns = []
+    if tab == "all":
+        columns = [(field, 4 if field == "progress" else size) for field, size in columns]
+    if not busy:
+        compact = {
+            "status": max(6, max((display_width(item.status.title()) for item in items), default=0)),
+            "progress": 4,
+            "size": max(4, max((display_width(table_size(item)) for item in items), default=0)),
+            "speed": 5,
+            "eta": 3,
+        }
+        columns = [(field, min(size, compact[field]) if field in compact else size)
+                   for field, size in columns]
+    # Static columns have no changing live-stat values to reserve space for.
+    static_widths = {
+        "completed_at": max(12, max((display_width(transfer_date(item.completed_at)) for item in items), default=0)),
+        "failed_at": max(9, max((display_width(transfer_date(item.completed_at)) for item in items), default=0)),
+        "reason": max(6, max((display_width(table_reason(item)) for item in items), default=0)),
+    }
+    if tab == "completed":
+        static_widths["size"] = max(4, max((display_width(table_size(item)) for item in items), default=0))
+    columns = [(field, min(size, static_widths[field]) if field in static_widths else size)
+               for field, size in columns]
+    gap = column_gap(width, [28, *(size for _, size in columns)])
+    title_width = max(1, width - sum(size + gap for _, size in columns))
+    return TableColumns([("title", title_width), *columns], gap)
+
+
+def transfer_date(value, *, now=None):
+    """Use only recorded finish times, including the worker's failure timestamps."""
+    from datetime import datetime, timedelta
+    try:
+        if isinstance(value, bool) or not value or float(value) <= 0:
+            return "—"
+        stamp = datetime.fromtimestamp(float(value))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return "—"
+    today = datetime.fromtimestamp(now).date() if now is not None else datetime.now().date()
+    if stamp.date() == today:
+        return "Today " + stamp.strftime("%H:%M")
+    if stamp.date() == today - timedelta(days=1):
+        return "Yesterday"
+    return f"{stamp.day} {stamp.strftime('%b %Y')}"
+
+
+def _table_title(title, width):
+    match = re.match(r"^(.*) · (?:Episode|EP) (.+)$", title)
+    if match:
+        name, episode = match.groups()
+        for label in ("Episode", "EP"):
+            value = name + " · " + label + " " + episode
+            if display_width(value) <= width:
+                return value
+        suffix = " · EP " + episode
+        if display_width(suffix) + 1 <= width:
+            return truncate_display(name, width - display_width(suffix)) + suffix
+        # Preserve the episode identity even when no title text can fit.
+        compact = "EP " + episode
+        if display_width(compact) <= width:
+            return compact
+        return truncate_display(episode, width)
+    return truncate_display(title, width)
+
+
+def rounded_size(size):
+    value = max(0, size or 0)
+    for unit in ("B", "KB", "MB", "GB", "TB", "PB"):
+        if value < 999.5 or unit == "PB":
+            return f"{int(value + 0.5)} {unit}"
+        value /= 1000
+
+
+def table_line(columns, item=None):
+    labels = {"title": "Title / Episode", "status": "Status", "progress": "Progress",
+              "size": "Size", "speed": "Speed", "eta": "ETA", "reason": "Reason",
+              "completed_at": "Completed at", "failed_at": "Failed at"}
+    runs = []
+    for index, (field, width) in enumerate(columns):
+        if index:
+            runs.append(TextRun(" " * getattr(columns, "gap", COLUMN_GAP), "screen.table_header" if item is None else "secondary"))
+        if item is None:
+            label = labels[field]
+            if display_width(label) > width:
+                label = {"title": "Title", "status": "State", "progress": "Prog"}.get(field, label)
+            value = truncate_display(label, width)
+            runs.append(TextRun(value.ljust(width) if field in {"title", "status", "progress", "reason"} else value.rjust(width), "screen.table_header"))
+            continue
+        role = "table.secondary"
+        if field == "title":
+            value, role = _table_title(item.title, width), "row_normal"
+        elif field == "status":
+            value, role = item.status.title(), item.role
+            if display_width(value) > width:
+                value = {"downloading": "Down", "resolving": "Resolve", "completed": "Done",
+                         "cancelled": "Stop", "seeding": "Seed", "paused": "Pause", "queued": "Queue",
+                         "skipped": "Skip"}.get(item.status, value)
+        elif field == "progress":
+            if item.status in DONE or item.status == "seeding":
+                runs.append(TextRun("100%".rjust(width), "secondary"))
+                continue
+            known = bool(item.total or item.progress > 0 or item.status in DONE)
+            percent = 100 if item.status in DONE else min(100, max(0, item.progress))
+            label = f"{percent:.0f}%" if known else "—"
+            if width >= 8:
+                gauge = progress_bar(percent if known else 0, width - 5)
+                runs.extend(gauge.runs)
+                runs.append(TextRun(" " + label.rjust(4), "secondary"))
+            else:
+                runs.append(TextRun(label.rjust(width), "secondary"))
+            continue
+        elif field == "size":
+            value = table_size(item)
+        elif field == "reason":
+            value = table_reason(item)
+            role = item.role
+        elif field in {"completed_at", "failed_at"}:
+            value = transfer_date(item.completed_at)
+        elif field == "speed":
+            value = decimal_size(item.speed) + "/s" if item.status == "downloading" and item.speed > 0 else "—"
+        else:
+            value = duration((item.total - item.done) / item.speed) if item.status == "downloading" and item.speed > 0 and item.total > item.done else "—"
+        value = truncate_display(value, width)
+        padding = " " * max(0, width - display_width(value))
+        runs.append(TextRun(value + padding if field in {"title", "status", "reason"} else padding + value, role))
+    return StyledText(tuple(runs))
 
 
 def fixed_size(value):
@@ -173,12 +379,13 @@ def transfer_progress(percent, done, total, width, *, speed=None, eta=None, inde
 def queue_frame(
     items,
     *,
-    tab="all",
+    tab="active",
     selected=None,
     scroll=0,
     width=80,
     height=24,
     speed=None,
+    concurrency=None,
     log_item=None,
     log_scroll=0,
     help_view=False,
@@ -231,11 +438,17 @@ def queue_frame(
             log_item.title,
             f"{log_item.status} · {log_item.engine}",
             f"{decimal_size(log_item.done)} / {decimal_size(log_item.total)} · ↓ {decimal_size(log_item.speed)}/s",
+            (f"Progress {log_item.progress:.0f}%" if log_item.total or log_item.progress else "Progress —")
+            + " · ETA " + (duration((log_item.total - log_item.done) / log_item.speed)
+                             if log_item.speed > 0 and log_item.total > log_item.done else "—")
+            + (f" · ↑ {decimal_size(log_item.upload)}/s · Uploaded {decimal_size(log_item.uploaded)}" if log_item.torrent else ""),
             "Save: " + log_item.path,
+            *((f"{'Failed at' if log_item.status in FAILED else 'Completed at'}: {transfer_date(log_item.completed_at)}",)
+              if log_item.status in DONE | FAILED | {"seeding"} else ()),
         )
         for offset, line in enumerate(details):
             put(top + 3 + offset, text(line, "row_normal" if offset == 0 else "secondary"))
-        start = top + 8
+        start = top + 9
         log_lines = []
         for message in (*((log_item.error,) if log_item.error else ()), *log_item.logs):
             log_lines.extend(textwrap.wrap(message, max(1, width), replace_whitespace=False) or [""])
@@ -253,41 +466,61 @@ def queue_frame(
     from .view_model import ViewTab
 
     number = len(filtered(items, tab))
-    count = f"{number} download" + ("s" if number != 1 else "")
-    count_width = max(display_width(count), display_width("999 downloads"))
-    available = width - count_width - 3
-    tabs = NavigationTabs(tuple(ViewTab(name, name.title()) for name in TABS), tab)
-    labels = tabs.window_content(max(1, available if available >= 10 else width))
-    runs = (
-        ()
-        if available < 10
-        else (TextRun(count, "success"), TextRun(" " * (count_width - display_width(count)) + " · ", "muted"))
-    )
-    put(top + 2, StyledText(runs + labels.runs))
-    active = sum(item.status in {"downloading", "resolving"} for item in items)
-    queued = sum(item.status == "queued" for item in items)
-    rate = sum(item.speed for item in items) if speed is None else speed
-    remaining = [item for item in items if item.status in {"downloading", "resolving", "queued"}]
-    unknown = any(not item.total for item in remaining)
-    left = sum(max(0, item.total - item.done) for item in remaining if item.total)
-    if not remaining:
-        eta = "all done" if items and all(item.status in DONE or item.status == "seeding" for item in items) else ""
-    elif rate > 0 and left:
-        eta = ("active ETA ≈ " if unknown else "ETA ≈ ") + duration(left / rate)
+    paused = sum(item.status == "paused" for item in items)
+    def summary_content(compact=False, count_number=None):
+        value = number if count_number is None else count_number
+        count = f"DL {value}" if compact else f"{value} Download" + ("s" if value != 1 else "")
+        runs = [TextRun(count, "success")]
+        if paused:
+            runs.extend((TextRun(" · ", "secondary"),
+                         TextRun(f"P {paused}" if compact else f"{paused} Paused", "torrent.amber")))
+        if concurrency is not None:
+            runs.extend((TextRun(" · ", "secondary"),
+                         TextRun(f"L {concurrency}" if compact else f"Limit {concurrency}", "loading")))
+        return StyledText(tuple(runs))
+    counts = {name: len(filtered(items, name)) for name in TABS}
+    short = {"active": "Active", "completed": "Done", "failed": "Fail", "all": "All"}
+    from .navigation_tabs import responsive_tab_variants
+    tabs = NavigationTabs(tuple(ViewTab(name, f"{name.title()} ({counts[name]})") for name in TABS), tab)
+    variants = responsive_tab_variants(tabs, short)
+    summary = summary_content()
+    chosen = None
+    # Preserve full summary first, then shorten it before adding another row.
+    for compact, candidates in ((False, variants), (True, variants[-1:])):
+        widest_summary = max(display_width(summary_content(compact, count).text) for count in counts.values())
+        for tabs, separator in candidates:
+            if widest_summary + SUMMARY_TAB_GAP + display_width(tabs.content(separator=separator).text) <= width:
+                summary, chosen = summary_content(compact), (tabs, separator)
+                break
+        if chosen:
+            break
+    wrap_tabs = chosen is None
+    if wrap_tabs:
+        summary = summary_content()
+        if max(display_width(summary_content(False, count).text) for count in counts.values()) > width:
+            summary = summary_content(True)
+        put(top + 2, summary)
+        tabs, separator = variants[-1]
+        for candidate_tabs, candidate_separator in variants:
+            if display_width(candidate_tabs.content(separator=candidate_separator).text) <= width:
+                tabs, separator = candidate_tabs, candidate_separator
+                break
+        put(top + 3, tabs.window_content(width, separator=separator, full_active=True))
     else:
-        eta = "ETA estimating…"
-    summary = f"↓ {decimal_size(rate)}/s"
-    if any(item.torrent for item in items):
-        summary += f" · ↑ {decimal_size(sum(item.upload for item in items))}/s"
-    counts = f" · {active} active · {queued} queued" + (" · " + eta if eta else "")
-    put(top + 4, spans((summary, "tab_inactive"), (counts, "library.value")))
-    total = sum(item.total for item in items if item.status not in FAILED)
-    done = sum(min(item.done, item.total) for item in items if item.total and item.status not in FAILED)
-    percent = 100 * done / total if total else 0
-    put(top + 5, transfer_progress(percent, done, total, width, metrics=False))
+        tabs, separator = chosen
+        labels = tabs.right_content(width - display_width(summary.text) - SUMMARY_TAB_GAP,
+                                    separator=separator, full_active=True)
+        put(top + 2, StyledText(summary.runs + (TextRun(" " * SUMMARY_TAB_GAP, "muted"),) + labels.runs))
+    table_offset = int(wrap_tabs)
     shown = filtered(items, tab)
-    start = top + 7
-    capacity = max(1, (footer - start) // 3)
+    gutter, inset = table_padding(width + 1)
+    columns = table_columns(content_width(width + 1), tab, shown,
+                            busy=any(item.status in ACTIVE - {"paused"} for item in items))
+    heading = table_line(columns)
+    put(top + HEADER_ROW + table_offset, StyledText((TextRun(" " * gutter, "screen.table_header"),) + heading.runs
+                          + (TextRun(" " * inset, "screen.table_header"),)))
+    start = top + DATA_ROW + table_offset
+    capacity = max(1, footer - start - bool(notice))
     index = next((i for i, item in enumerate(shown) if item.id == selected), 0)
     scroll = min(max(0, scroll), max(0, len(shown) - capacity))
     if index < scroll:
@@ -295,27 +528,15 @@ def queue_frame(
     if index >= scroll + capacity:
         scroll = index - capacity + 1
     if not shown:
-        put(start + 1, text("No downloads queued." if not items else "No downloads in this category.", "secondary"))
+        put(start, text("No downloads queued." if not items else "No downloads in this category.", "secondary"))
     for offset, item in enumerate(shown[scroll : scroll + capacity]):
-        row = start + offset * 3
-        label = item.status
-        budget = max(1, width - display_width(label) - 5)
-        title = truncate_display(item.title, budget)
-        pad = max(1, width - display_width(title) - display_width(label) - 2)
-        put(
-            row,
-            spans(
-                ("❯ " if item.id == selected else "  ", "success"),
-                (title, "row_normal"),
-                (" " * pad, "secondary"),
-                (label, item.role),
-            ),
-        )
-        item_eta = max(0, item.total - item.done) / item.speed if item.speed and item.total else None
-        put(
-            row + 1,
-            transfer_progress(item.progress, item.done, item.total, width, speed=item.speed, eta=item_eta, indent=2),
-        )
+        row = start + offset
+        content = table_line(columns, item)
+        marker = "▍" if item.id == selected else " "
+        put(row, StyledText((TextRun(marker * gutter, "success"),) + content.runs
+                           + (TextRun(" " * inset, "secondary"),)))
+        if item.id == selected:
+            lines[row] = DownloadTableRow(lines[row].runs)
     if notice:
         put(footer - 1, text(notice, "torrent.amber"))
     from .screen_chrome import shortcut_content
@@ -323,7 +544,7 @@ def queue_frame(
     put(
         footer + 1,
         shortcut_content(
-            width, (("p", "pause/resume"), ("enter", "logs"), ("tab", "next"), ("?", "help"), ("esc", "back"))
+            width, queue_shortcuts(width, next((item for item in shown if item.id == selected), None)), min_gap=3
         ),
     )
     return tuple(lines), scroll
@@ -378,9 +599,9 @@ def run_queue(stdscr, worker, *, backend, standalone=False, resize_pending=None,
         return pairs[fg] | (curses.A_BOLD if style.bold else 0)
 
     saved_view = getattr(worker, "_queue_view_state", {}) if worker is not None else {}
-    tab = saved_view.get("tab", "all")
+    tab = saved_view.get("tab", "active")
     if tab not in TABS:
-        tab = "all"
+        tab = "active"
     selected = saved_view.get("selected")
     scroll = saved_view.get("scroll", 0)
     memories = dict(saved_view.get("memories", {}))
@@ -442,6 +663,7 @@ def run_queue(stdscr, worker, *, backend, standalone=False, resize_pending=None,
             width=width,
             height=height,
             speed=smooth,
+            concurrency=getattr(worker, "max_concurrent", None),
             log_item=log_item,
             log_scroll=log_scroll,
             help_view=help_view,
@@ -464,7 +686,8 @@ def run_queue(stdscr, worker, *, backend, standalone=False, resize_pending=None,
                 backend.safe_addstr(stdscr, row, 0, " " * max(0, width - 1))
                 x = 0
                 for run in line.runs:
-                    backend.safe_addstr(stdscr, row, x, run.text, attribute(run.role))
+                    attr = attribute(run.role) | (curses.A_REVERSE if getattr(line, "selected", False) else 0)
+                    backend.safe_addstr(stdscr, row, x, run.text, attr)
                     x += display_width(run.text)
             if changed:
                 stdscr.refresh()

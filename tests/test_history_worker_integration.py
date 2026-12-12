@@ -37,9 +37,9 @@ def test_background_refresh_does_not_touch_rows_until_owner_drain(monkeypatch, f
     monkeypatch.setattr(history_menu_controller, "HistoryMenuController", ObservedController)
 
     class ObservedInbox(HistoryRefreshInbox):
-        def prepare(self, *args):
+        def prepare_incrementally(self, *args):
             try:
-                super().prepare(*args)
+                super().prepare_incrementally(*args)
             finally:
                 done.set()
 

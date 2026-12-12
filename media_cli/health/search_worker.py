@@ -68,13 +68,6 @@ def main():
                 provider = PROVIDER_FACTORIES[provider_id]()
             provider.metadata = PROVIDER_REGISTRY[provider_id]
             provider.domains = list(provider.metadata.get("domains") or ())
-            if provider_id == 'movies':
-                from ..core.tmdb import TMDBError
-                try:
-                    provider.tmdb
-                except TMDBError:
-                    from ..core.api import ProviderDependencyError
-                    raise ProviderDependencyError('Movies health requires a configured TMDB token; metadata was not checked')
             if operation == "search":
                 rows = provider.search(request["value"], translation)
                 result = {"status": "ok", "results": [

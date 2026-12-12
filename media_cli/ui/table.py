@@ -3,6 +3,7 @@
 Widths are chosen from the full data set, so filtering never shifts columns.
 Optional trailing columns disappear only when their minimum widths cannot fit.
 """
+from .table_layout import COLUMN_GAP, column_gap
 from dataclasses import dataclass
 from collections import OrderedDict
 from ..core.terminal import display_width, sanitize_terminal_text, truncate_display
@@ -24,9 +25,11 @@ class Column:
 
 
 class Table:
-    def __init__(self, columns, rows, width, *, gap=3, stretch=None):
+    def __init__(self, columns, rows, width, *, gap=None, stretch=None):
         self._render_theme = None
         self._render_cache = OrderedDict()
+        automatic_gap = gap is None
+        gap = COLUMN_GAP if automatic_gap else gap
         self.gap = gap
         self.columns = list(columns)
         self.widths = [max(display_width(column.label), column.minimum,
@@ -39,6 +42,10 @@ class Table:
                 break
             self.columns.pop(index)
             self.widths.pop(index)
+        if automatic_gap:
+            sizes = [max(c.minimum, min(w, 28)) if i == 0 else w
+                     for i, (c, w) in enumerate(zip(self.columns, self.widths))]
+            gap = self.gap = column_gap(width, sizes)
         while sum(self.widths) + gap*(len(self.columns)-1) > width:
             candidates = [i for i,c in enumerate(self.columns) if self.widths[i] > c.minimum]
             if not candidates:

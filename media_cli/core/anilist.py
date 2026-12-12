@@ -579,7 +579,7 @@ def refresh_history_entry_from_anilist(entry, token):
     return changed
 
 
-def refresh_history_anilist_airing_batch(history_entries, *, force=False, persist=True):
+def refresh_history_anilist_airing_batch(history_entries, *, force=False, persist=True, refresh_providers=True):
     now = int(_time.time())
 
     from ..domain.history import HISTORY_REFRESH_COOLDOWN_SECONDS, history_entry_should_auto_refresh, history_entry_refresh_is_stale
@@ -710,7 +710,7 @@ def refresh_history_anilist_airing_batch(history_entries, *, force=False, persis
                     or (old_next_airing_at and old_next_airing_at <= now)
                     or (old_al_status != new_status and new_status == "FINISHED")
                 ):
-                    if _provider_catalog_refresh_fn:
+                    if refresh_providers and _provider_catalog_refresh_fn:
                         provider_checked.add(id(entry))
                         if _provider_catalog_refresh_fn(entry):
                             changed = True
@@ -718,7 +718,7 @@ def refresh_history_anilist_airing_batch(history_entries, *, force=False, persis
     # Provider-owned status and failed catalogues have their own refresh cadence.
     # A finished AniList segment is not proof the provider's catalogue ended.
     # Do not repeat a provider attempt made above.
-    if _provider_catalog_refresh_fn:
+    if refresh_providers and _provider_catalog_refresh_fn:
         for entry in history_entries:
             show = entry.get("show") or {}
             if (id(entry) not in provider_checked and get_show_anilist_id(show)

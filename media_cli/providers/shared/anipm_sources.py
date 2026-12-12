@@ -7,7 +7,7 @@ import math
 import urllib.request
 from html.parser import HTMLParser
 from urllib.error import HTTPError
-from urllib.parse import quote, urlencode, urlsplit
+from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from ...media.languages import normalize_lang_code
 from ...media.provider_skips import normalize_provider_skips
@@ -26,9 +26,24 @@ def headers(origin: str, accept: str = "application/json") -> dict[str, str]:
 
 
 def request_html(url: str, *, extra_hdrs: dict) -> str:
+    from ...services.request_deadline import has_request_deadline
+    if has_request_deadline():
+        from ...services.browser_access.integration import normal_response
+        response = normal_response(url, headers=extra_hdrs, timeout=8)
+        if not 200 <= response.status < 300:
+            raise HTTPError(url, response.status, "AniPM HTML request failed", response.headers, None)
+        return response.body
     request = urllib.request.Request(url, headers=extra_hdrs)
     with urllib.request.urlopen(request, context=SSL_CTX_SECURE, timeout=8) as response:
         return response.read().decode("utf-8")
+
+
+def request_playback_json(url: str, *, extra_hdrs: dict):
+    from ...services.browser_access.integration import normal_response
+    response = normal_response(url, headers=extra_hdrs, timeout=8)
+    if not 200 <= response.status < 300:
+        raise HTTPError(url, response.status, "AniPM playback request failed", response.headers, None)
+    return json.loads(response.body)
 
 
 class _ConfigParser(HTMLParser):
@@ -59,9 +74,12 @@ def _fresh(payload: dict, now: float) -> bool:
     return True
 
 
-def _session_json(fetch_json, url: str, origin: str):
+def _session_json(fetch_json, url: str, origin: str, *, omit_origin=False):
     try:
-        payload = fetch_json(url, extra_hdrs=headers(origin))
+        request_headers = headers(origin)
+        if omit_origin:
+            request_headers.pop("Origin", None)
+        payload = fetch_json(url, extra_hdrs=request_headers)
     except HTTPError as exc:
         if exc.code in (401, 403):
             raise _StaleSession from None
@@ -98,6 +116,8 @@ def _resolve_once(identity: str, episode: str, language: str, *, fetch_html, fet
     html = fetch_html(f"{BASE_URL}/embed/ani/{path}{suffix}", extra_hdrs=headers(BASE_URL, "text/html"))
     parser = _ConfigParser()
     parser.feed(html)
+    if not parser.parts:
+        return _resolve_bootstrap(identity, episode, language, fetch_json=fetch_json, clock=clock, hardsub=hardsub)
     config = json.loads("".join(parser.parts))
     nonce = config.get("nonce") if isinstance(config, dict) else None
     if not isinstance(nonce, str) or not nonce.strip():
@@ -115,6 +135,46 @@ def _resolve_once(identity: str, episode: str, language: str, *, fetch_html, fet
         return None
     if not _https_url(resolved.get("source")) or resolved.get("kind") != "hls":
         return None
+    return _resolved_sources(gateway, resolved)
+
+
+def _resolve_bootstrap(identity, episode, language, *, fetch_json, clock, hardsub):
+    # Current Aniyomi flow: stable title identity → bootstrap selection → embed token.
+    title = _session_json(fetch_json, f"{BASE_URL}/api/anime/ani/{quote(identity, safe='')}?routes=e4", BASE_URL, omit_origin=True)
+    if not isinstance(title, dict) or not title.get("id") or not title.get("source"):
+        return None
+    source_id = quote(str(title["id"]), safe="")
+    provider = quote(str(title["source"]), safe="")
+    query = urlencode({"ep": episode, "lang": language})
+    boot = _session_json(fetch_json, f"{BASE_URL}/api/anime/playback-bootstrap/{provider}/{source_id}?{query}", BASE_URL, omit_origin=True)
+    selection = boot.get("settlarSelection") if isinstance(boot, dict) else None
+    if not isinstance(selection, str) or not selection.strip():
+        return None
+    channel = language + "hard" if hardsub else language
+    query = urlencode({"selection": selection, "provider": "anipm", "ep": episode,
+                       "channel": channel, "telemetry": "0"})
+    gateway = _session_json(fetch_json, f"{BASE_URL}/api/anime/settlar/session?{query}", BASE_URL, omit_origin=True)
+    if not isinstance(gateway, dict):
+        return None
+    embed_url = gateway.get("embedUrl")
+    if not _https_url(embed_url) or urlsplit(embed_url).hostname != urlsplit(RESOLVER_URL).hostname:
+        return None
+    token = parse_qs(urlsplit(embed_url).query).get("t", [""])[0]
+    if not token:
+        return None
+    resolved = _session_json(fetch_json, f"{RESOLVER_URL}/api/embed/session?{urlencode({'t': token})}", BASE_URL,
+                             omit_origin=True)
+    if not isinstance(resolved, dict) or not _https_url(resolved.get("source")) or resolved.get("kind") != "hls":
+        return None
+    # Current embed responses need not expose expiresAt; validate any supplied expiry.
+    for payload in (gateway, resolved):
+        if "expiresAt" in payload and not _fresh(payload, clock()):
+            return None
+    gateway = {**gateway, "skip": boot.get("skip")}
+    return _resolved_sources(gateway, resolved)
+
+
+def _resolved_sources(gateway, resolved):
     subtitles = []
     rows = resolved.get("subtitles")
     for row in rows if isinstance(rows, list) else []:
@@ -136,7 +196,9 @@ def _resolve_once(identity: str, episode: str, language: str, *, fetch_html, fet
         "referer": f"{RESOLVER_URL}/", "headers": headers(RESOLVER_URL, "*/*"),
         "subtitles": subtitles,
         "subtitle_url": selected["url"] if selected else "",
-        "expiresAt": min(gateway["expiresAt"], resolved["expiresAt"]),
         "skip_intervals": normalize_provider_skips(gateway.get("skip")),
     }
+    expiries = [row["expiresAt"] for row in (gateway, resolved) if "expiresAt" in row]
+    if expiries:
+        source["expiresAt"] = min(expiries)
     return {"episode": {"sourceUrls": [source]}}

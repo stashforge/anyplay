@@ -142,7 +142,7 @@ def action_picker(flags, ui, prompt, options, *, presentation, **hooks):
                                                  if rows.cursor == len(rows.query) and hooks.get('filter_completion_fn') else ''),
                                      status=status, status_priority=bool(confirmation) or (not ((filter_error or field_hint) and rows.filtering) and (presentation["status_priority"]() if callable(presentation.get("status_priority")) else bool(presentation.get("status_priority")))), summary_noun=presentation.get("summary_noun", "actions"),
                                      placeholder=hooks.get("filter_placeholder") or presentation.get("placeholder", "Filter actions…"), empty=presentation.get("empty", "No matching actions"),
-                                     shortcuts=shortcuts, theme=theme)
+                                     shortcuts=shortcuts, theme=theme, responsive_chrome=presentation.get("responsive_chrome", False))
     def key(key):
         nonlocal navigation_until
         rows.selection_intent.observe(key, editing=rows.filtering)

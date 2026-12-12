@@ -54,6 +54,9 @@ def api(monkeypatch):
     monkeypatch.setattr(catalog, "_req", request)
     html = b'<script id="anipm-embed-config">{"nonce":"fake-nonce"}</script>'
     monkeypatch.setattr("urllib.request.urlopen", lambda *a, **kw: io.BytesIO(html))
+    from types import SimpleNamespace
+    monkeypatch.setattr("media_cli.services.browser_access.integration.normal_response",
+                        lambda *a, **k: SimpleNamespace(status=200, body=html.decode()))
     return catalog, calls
 
 

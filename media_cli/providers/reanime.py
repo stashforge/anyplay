@@ -102,14 +102,30 @@ class ReAnimeProvider(Provider):
         if headers:
             req_headers.update(headers)
 
+        from ..services.request_deadline import has_request_deadline, remaining_timeout
+        bounded = has_request_deadline()
+        timeout = remaining_timeout(timeout)
         sess = self._get_session()
+        if bounded and sess is None:
+            raise RuntimeError("Bounded Re:ANIME HTTP requires curl-cffi")
         if sess is not None:
+            resp = None
             try:
-                resp = sess.get(url, headers=req_headers, timeout=timeout)
+                resp = sess.get(url, headers=req_headers, timeout=remaining_timeout(timeout))
+                remaining_timeout(timeout)
                 if resp.status_code == 200:
                     return resp.text
             except Exception as e:
                 _logger.debug("Re:ANIME cffi fetch failed on %s: %s", url, e)
+                if bounded:
+                    remaining_timeout(timeout)
+            finally:
+                if bounded and resp is not None:
+                    resp.close()
+        if bounded:
+            # Try another domain only within the same budget; do not switch to
+            # urllib's per-read timeout after a bounded curl attempt fails.
+            return ""
 
         req = urllib.request.Request(url, headers=req_headers)
         try:
@@ -120,8 +136,10 @@ class ReAnimeProvider(Provider):
             return ""
 
     def _fetch_json(self, path: str, referer: str | None = None, timeout: int = 12) -> dict | None:
+        from ..services.request_deadline import remaining_timeout
         headers = {"Referer": referer or f"{self.base_url}/"}
         for domain in self.domains:
+            remaining_timeout(timeout)
             url = f"{domain}{path}" if path.startswith("/") else f"{domain}/{path}"
             raw = self._fetch_page(url, headers=headers, timeout=timeout)
             if not raw:
@@ -143,6 +161,19 @@ class ReAnimeProvider(Provider):
             "Origin": "https://enc-dec.app",
         }
         data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        from ..services.request_deadline import has_request_deadline, remaining_timeout
+        if has_request_deadline():
+            session = self._get_session()
+            if session is None:
+                raise RuntimeError("Bounded Re:ANIME HTTP requires curl-cffi")
+            response = session.post(url, data=data, headers=headers, timeout=remaining_timeout(timeout))
+            try:
+                remaining_timeout(timeout)
+                if response.status_code == 200:
+                    return json.loads(response.text)
+                return None
+            finally:
+                response.close()
         req = urllib.request.Request(url, data=data, headers=headers, method="POST")
         try:
             with urllib.request.urlopen(req, context=SSL_CTX, timeout=timeout) as response:
@@ -539,6 +570,9 @@ class ReAnimeProvider(Provider):
                 "link": link,
                 "type": "embed",
                 "resolution": "auto",
+                # FlixCloud needs the native token/decryption flow above;
+                # generic yt-dlp clones of these fallback URLs return 404.
+                "allow_ytdlp_expansion": False,
                 "priority": 3,
                 "audio": data_type,
                 "headers": {

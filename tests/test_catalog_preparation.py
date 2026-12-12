@@ -1,7 +1,7 @@
 from concurrent.futures import Future, ThreadPoolExecutor, TimeoutError
 from copy import deepcopy
 from dataclasses import FrozenInstanceError
-from threading import Event, Lock, current_thread
+from threading import Event, Lock
 from types import SimpleNamespace
 
 import pytest
@@ -355,3 +355,46 @@ def test_direct_fetch_signature_and_status_callback_remain_compatible(monkeypatc
     assert catalog._perform_catalog_fetch(show, "sub", statuses.append, "Fetching catalog") == ["1", "2"]
     assert show["_episode_ids"] == ["1", "2"]
     assert statuses[-1] == "Fetching catalog"
+
+
+@pytest.mark.parametrize("provider_key", ["reanime", "anidbapp"])
+def test_catalog_worker_receives_request_budget(monkeypatch, provider_key):
+    from media_cli.services.request_deadline import has_request_deadline, remaining_timeout
+
+    budgets = []
+
+    def fetch(*args):
+        assert has_request_deadline()
+        budgets.append(remaining_timeout(100))
+        return loaded_catalog()
+
+    install_provider(monkeypatch, fetch)
+    assert catalog.ensure_episode_ids(make_show(_provider=provider_key), "sub") == ["1", "2"]
+    assert 0 < budgets[0] <= 30
+
+
+def test_expired_reanime_catalog_queue_does_not_start_network(monkeypatch):
+    from media_cli.services.request_deadline import RequestDeadlineExceeded, remaining_timeout
+    from media_cli.providers.reanime import ReAnimeProvider
+
+    provider = ReAnimeProvider()
+    monkeypatch.setattr(provider, "_get_session", lambda: pytest.fail("Network session after deadline"))
+    monkeypatch.setattr(catalog, "_perform_catalog_fetch", lambda *args: provider._fetch_json("/catalog"))
+    with pytest.raises(RequestDeadlineExceeded):
+        catalog._fetch_catalog_snapshot(make_show(_provider="reanime"), "sub", None, None,
+                                        request_deadline=0)
+    # No budget leaks back into the caller or a later unrelated job.
+    assert remaining_timeout(100) == 100
+
+
+def test_expired_anidb_catalog_queue_does_not_start_network(monkeypatch):
+    from media_cli.services.request_deadline import RequestDeadlineExceeded, remaining_timeout
+    from media_cli.providers.anidbapp import AniDBApp
+
+    provider = AniDBApp()
+    monkeypatch.setattr(provider, "_open_play_request", lambda *args: pytest.fail("Network after deadline"))
+    monkeypatch.setattr(catalog, "_perform_catalog_fetch", lambda *args: provider._play_json("/catalog"))
+    with pytest.raises(RequestDeadlineExceeded):
+        catalog._fetch_catalog_snapshot(make_show(_provider="anidbapp"), "sub", None, None,
+                                        request_deadline=0)
+    assert remaining_timeout(100) == 100

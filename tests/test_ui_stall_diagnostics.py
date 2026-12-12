@@ -22,3 +22,26 @@ def test_normal_mode_starts_no_watch_thread():
     logger.setLevel(logging.WARNING)
     with ListStallDiagnostics(logger=logger) as watcher:
         assert watcher.thread is None
+
+
+def test_nested_screen_suspends_watchdog_and_resets_timer_on_exception(caplog):
+    now = [0.]
+    logger = logging.getLogger('test.ui.stall.nested')
+    with caplog.at_level(logging.DEBUG, logger=logger.name):
+        watcher = ListStallDiagnostics(logger=logger, clock=lambda: now[0])
+        watcher.stage('between-operations')
+        try:
+            with watcher.suspended():
+                now[0] = 10.
+                watcher.sample()
+                assert not caplog.records
+                raise RuntimeError('nested screen exited')
+        except RuntimeError:
+            pass
+        watcher.sample()
+        assert not caplog.records
+        watcher.stage('render')
+        now[0] += .7
+        watcher.sample()
+    assert caplog.text.count('UI stall snapshot:') == 1
+    assert 'stage=render' in caplog.text

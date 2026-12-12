@@ -5,7 +5,7 @@ from .action_picker import action_picker
 from .detail_panel import render_detail_lines
 
 
-def session_screen_picker(flags, ui, prompt, options, *, session, view_presentation, **hooks):
+def session_screen_picker(flags, ui, prompt, options, *, session, view_presentation, confirmation_question=None, **hooks):
     # Query-entry forms have their own input layout and cursor semantics.
     if session.current.selection_policy.query_input:
         from .picker import terminal_pick
@@ -90,6 +90,12 @@ def session_screen_picker(flags, ui, prompt, options, *, session, view_presentat
         result.insert(2, ("/", "filter"))
         if session.current.help and not any(key == "?" for key, _label in result):
             result.insert(max(0, len(result) - 1), ("?", "help"))
+        if view.id == "history":
+            priorities = {"enter/right": 0, "enter": 0, "tab": 1, "tab/ctrl+n": 1,
+                          "?": 2, "esc/left": 3, "esc": 3, "/": 4}
+            result = tuple(sorted(result, key=lambda hint: priorities.get(hint[0], 5)))
+            shortcut_cache = (view, hints, pending, result)
+            return result
         result = tuple((key, label) for key, label in result
                      if key in {"enter/right", "enter", "↑↓", "/", "tab", "tab/ctrl+n", "?", "esc/left", "esc", "space"})
         shortcut_cache = (view, hints, pending, result)
@@ -136,8 +142,11 @@ def session_screen_picker(flags, ui, prompt, options, *, session, view_presentat
         status_from_header=True, status_priority=feedback_priority, placeholder="Filter…",
         empty="No matching results" if view.state in {"ready", "empty"} else "",
     )
+    if confirmation_question is not None:
+        screen["confirmation_question"] = confirmation_question
     from .title_tables import table_factory
     if view.id == 'history':
+        screen['responsive_chrome'] = True
         screen['table_fn'] = table_factory(lambda: session.current.items, 'history')
     elif view.id.startswith('search:') and view.id not in {'search:torrent', 'search:animethemes'}:
         screen['table_fn'] = table_factory(lambda: session.current.items)

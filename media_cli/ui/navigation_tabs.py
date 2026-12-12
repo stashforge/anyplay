@@ -45,7 +45,14 @@ class NavigationTabs:
             runs.append(TextRun(item.label, role))
         return StyledText(tuple(runs))
 
-    def window_content(self, width, *, separator="    ", viewport=None):
+    def right_content(self, width, *, separator="    ", viewport=None, full_active=False):
+        """Right-align the same responsive window used by all tab composers."""
+        from ..core.terminal import display_width
+        content = self.window_content(width, separator=separator, viewport=viewport, full_active=full_active)
+        padding = " " * max(0, width - display_width(content.text))
+        return StyledText((TextRun(padding, "muted"),) + content.runs)
+
+    def window_content(self, width, *, separator="    ", viewport=None, full_active=False):
         """Keep the active tab and nearby tabs visible; indicate hidden neighbors."""
         from ..core.terminal import display_width, truncate_display
         width = max(1, width)
@@ -65,7 +72,7 @@ class NavigationTabs:
             if end < len(self.items):
                 runs.append(TextRun(' …', 'separator'))
             return StyledText(tuple(runs))
-        saved = viewport.get('window')
+        saved = None if full_active else viewport.get('window')
         if saved and saved[3:] == (width, signature):
             start, end, cap = saved[:3]
             if start <= active < end:
@@ -80,9 +87,15 @@ class NavigationTabs:
                 value = render(start, end)
                 if display_width(value.text) <= width:
                     candidates.append((abs(start-previous_start), -(end-start), start, end, value))
-        best = min(candidates, key=lambda item: item[:3]) if candidates else None
+        if full_active:
+            # Prefer revealing the next destination, then retain as many neighbors as fit.
+            rank = lambda item: (item[3] <= active + 1 and active + 1 < len(self.items),
+                                 item[1], abs((item[2] + item[3] - 1) / 2 - active), item[0])
+        else:
+            rank = lambda item: item[:3]
+        best = min(candidates, key=rank) if candidates else None
         count = min(3, len(self.items))
-        if (best is None or -best[1] < count) and count:
+        if not full_active and (best is None or -best[1] < count) and count:
             start = max(0, min(previous_start, active, len(self.items)-count))
             if active >= start + count:
                 start = active-count+1
@@ -102,3 +115,29 @@ def tab_windows(owner):
     if windows is None:
         windows = owner._tab_windows = {}
     return windows
+
+
+def responsive_tab_variants(tabs, short_names=None):
+    """Full spacing, tighter spacing, bare counts, then screen-owned short names."""
+    import re
+    from dataclasses import replace
+    short_names = short_names or {}
+    result = []
+    for separator, brackets, compact in (("    ", True, False), ("   ", True, False),
+                                           ("   ", False, False), ("   ", False, True)):
+        items = []
+        for item in tabs.items:
+            match = re.fullmatch(r"(.*?) \((\d+)\)", item.label)
+            title, count = (match[1], match[2]) if match else (item.label, None)
+            if compact:
+                title = short_names.get(item.id, title)
+            label = title if count is None else f"{title} ({count})" if brackets else f"{title} {count}"
+            items.append(replace(item, label=label))
+        result.append((NavigationTabs(tuple(items), tabs.active_id), separator))
+    return result
+
+
+def fit_tab_variants(variants, width):
+    from ..core.terminal import display_width
+    return next(((tabs, separator) for tabs, separator in variants
+                 if display_width(tabs.content(separator=separator).text) <= width), None)

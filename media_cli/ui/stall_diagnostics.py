@@ -1,4 +1,5 @@
 """Debug-only sampling of a stalled UI; records code locations, never locals/input."""
+from contextlib import contextmanager
 import logging
 import sys
 import threading
@@ -22,10 +23,20 @@ class ListStallDiagnostics:
         if self.enabled:
             self.state = (name, self.clock())
 
+    @contextmanager
+    def suspended(self):
+        """The parent screen is idle while a nested screen owns the UI."""
+        previous = self.state
+        self.state = (None, self.clock())
+        try:
+            yield
+        finally:
+            self.state = (previous[0], self.clock())
+
     def sample(self):
         state = self.state
         elapsed = self.clock() - state[1]
-        if not self.enabled or elapsed < self.threshold or state == self.reported:
+        if not self.enabled or state[0] is None or elapsed < self.threshold or state == self.reported:
             return
         self.reported = state
         frames = sys._current_frames()

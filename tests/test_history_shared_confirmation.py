@@ -1,5 +1,7 @@
 """Shared History asks before invoking application-owned deletion."""
 
+import os
+
 import pytest
 from test_ui_view_terminal import Terminal
 
@@ -79,3 +81,19 @@ try:
         terminal.send_after(b"Watch History", b"\x03")
         result = terminal.result()
     assert result["deleted"] == ["second"] and result["query"] == "Same"
+
+
+def test_history_confirmation_retains_table_columns(tmp_path):
+    source = """
+from media_cli.app.history_menu_view import build_history_view
+from media_cli.ui.confirmation import confirm_view_action
+entries = [dict(show=dict(_id='one', _provider='example', name='Example title'), translation_type='sub')]
+view = build_history_view(entries, mode='All', total_count=1, show_cover=False)
+confirmed = confirm_view_action(flags, ui, view, item_id=view.items[0].id, question='Delete entry?')
+finish(dict(confirmed=confirmed))
+"""
+    with Terminal(tmp_path, source, columns=140) as terminal:
+        output = terminal.until(b"Delete entry? y/N")
+        assert all(label in output for label in (b"Title", b"Watched", b"Available", b"Status"))
+        os.write(terminal.master, b"n")
+        assert terminal.result() == {"confirmed": False}

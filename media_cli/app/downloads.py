@@ -236,6 +236,11 @@ def _scan_downloads(db, download_dir, ttype, *, persist=True):
             data["metadata"] = meta
             dirty = True
 
+        try:
+            data["_library_size_bytes"] = sum(os.path.getsize(path) for path in actual_files)
+        except OSError:
+            data["_library_size_bytes"] = None
+
         discovered_eps = []
         for f in actual_files:
             _, _, clean_id, _ = extract_offline_episode_info(f, show_data=data, identity_reader=scan_identity)
@@ -446,9 +451,14 @@ def handle_downloads_state(flags, ui, ms, cfg, args, ttype, resolveTracking):
 
     def _library_rows():
         from .title_filter_data import library_filter_values
-        return [{"name": title, "hint": f"({len(data.get('episodes', []))})", "inline_hint": True,
+        from ..core.terminal import strip_ansi
+        from ..domain.metadata import format_progress
+        from ..ui.download_queue import rounded_size
+        return [{"watched": strip_ansi(format_progress(_folder_show(i), local_only=True, ttype=ttype)).removeprefix("Watched "),
+                 "size": rounded_size(data["_library_size_bytes"]) if data.get("_library_size_bytes") is not None else "—",
+                 "name": title, "hint": f"({len(data.get('episodes', []))})", "inline_hint": True, "downloaded": len(data.get("episodes", [])),
                  "filter_values": library_filter_values(data.get('metadata') or {}, title, len(data.get('episodes', [])))}
-                for title, data in valid_titles]
+                for i, (title, data) in enumerate(valid_titles)]
 
     def _library_status(si, width):
         show = valid_titles[si][1].get("metadata", {}) if 0 <= si < len(valid_titles) else {}

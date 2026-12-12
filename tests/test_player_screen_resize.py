@@ -244,3 +244,15 @@ def test_cover_title_color_and_missing_alternate_match_other_summaries(player_fr
     info = _build_content(show,100)
     assert info[0].startswith(summary_title_prefix())
     assert strip_ansi(info[1]) == 'No alternative title'
+
+
+def test_download_count_change_forces_header_repaint(player_frame, monkeypatch):
+    f = player_frame
+    value = ['']
+    monkeypatch.setattr(screen, '_download_indicator', lambda: value[0])
+    screen.render(f.poster)
+    repaints = []
+    monkeypatch.setattr(screen, 'render', lambda *a, **k: repaints.append(True))
+    value[0] = '↓ 1'
+    screen.update_mpv_props({'playback-time': 31})
+    assert repaints == [True]

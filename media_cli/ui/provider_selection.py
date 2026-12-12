@@ -1,4 +1,6 @@
 """Provider list presentation: fixed chrome and configurable result anchoring."""
+
+from .table_layout import content_width
 from .list_selection import ListSelection
 from dataclasses import dataclass
 from .smart_filter import FilterField, compile_filter
@@ -10,7 +12,7 @@ from ..state.theme import MINT_SCREEN_THEME
 
 def category(meta):
     value = str(meta.get("type") or "anime").lower()
-    return {"anime": "Anime", "donghua": "Donghua", "movies": "Movies / Shows", "movie": "Movies / Shows", "torrent": "Torrents"}.get(value, value.title())
+    return {"anime": "Anime", "donghua": "Donghua", "torrent": "Torrents"}.get(value, value.title())
 
 
 def provider_info(key, meta, current):
@@ -63,7 +65,7 @@ class ProviderSelection(ListSelection):
         matches = [i for i, (key, meta) in enumerate(self.entries)
                    if plan.matches(f"{meta.get('name', key)} {category(meta)} {' '.join(meta.get('languages',()))} {'songs' if category(meta) == 'Music' else 'trackers' if category(meta) == 'Tracker' else ''}",
                                    dict(title=meta.get('name', key), type=category(meta), language=meta.get('languages', ())))]
-        order = {name: index for index, name in enumerate(('Tracker', 'Music', 'Anime', 'Donghua', 'Movies / Shows', 'Torrents'))}
+        order = {name: index for index, name in enumerate(('Tracker', 'Music', 'Anime', 'Donghua', 'Torrents'))}
         return sorted(matches, key=lambda i: order.get(category(self.entries[i][1]), 99))
 
     def lines(self, width, height, _elapsed=0, *, theme=MINT_SCREEN_THEME):
@@ -77,7 +79,7 @@ class ProviderSelection(ListSelection):
                      type=category(meta), language=' / '.join(str(lang).title() for lang in meta.get('languages',())) or '—')
                 for key,meta in self.entries]
         table = Table((Column('name','name',10,optional=False), Column('type','type',8,role='table.secondary'),
-                       Column('language','translation',11,role='table.secondary')),rows,max(1,width-3))
+                       Column('language','translation',11,role='table.secondary')),rows,content_width(width))
         presentation.entries = [(key,dict(meta,name=rows[i]['name'].text,hint='',
             render_name=lambda _focus,_space,i=i:table.render(rows[i],theme=theme,query=self.query)))
             for i,(key,meta) in enumerate(self.entries)]

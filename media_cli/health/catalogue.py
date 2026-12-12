@@ -45,12 +45,12 @@ DONGHUA_SAMPLES = tuple({'title': title, 'year': year} for title, year in (
     ("Qin's Moon", 2007), ('Nanocore', 2014), ('Journey to the West', 1999),
     ('Soul Land', 2018), ('Battle Through the Heavens Season 5', 2022), ('A Will Eternal', 2020),
     ('Perfect World', 2021), ('Renegade Immortal', 2023), ('Shrouding the Heavens', 2023), ('Tales of Herding Gods', 2024)))
-MOVIE_SAMPLES = tuple({'title': title, 'year': year, 'native_id': 'movie:' + str(identity)} for title, year, identity in (
-    ('Casablanca',1942,289), ('The Godfather',1972,238), ('The Matrix',1999,603),
-    ('Parasite',2019,496243), ('Dune',2021,438631), ('The Batman',2022,414906),
-    ('Everything Everywhere All at Once',2022,545611), ('Oppenheimer',2023,872585),
-    ('Dune: Part Two',2024,693134), ('Inside Out 2',2024,1022789)))
-HEALTH_SAMPLES = {'torrent': tuple({'title': s['title'], 'year': s['year']} for s in MOVIE_SAMPLES), 'animethemes': tuple(dict(s) for s in SENSHI_SAMPLES), 'movies': MOVIE_SAMPLES, 'animekhor': tuple(dict(sample) for sample in DONGHUA_SAMPLES), 'lucifer': tuple(dict(sample) for sample in DONGHUA_SAMPLES), 'animexin': DONGHUA_SAMPLES, 'animegg': ANIMEGG_SAMPLES, 'anizone': ANIZONE_SAMPLES, 'anidb': ANIDB_SAMPLES, 'animepahe': ANIMEPAHE_SAMPLES, 'anikoto': ANIKOTO_SAMPLES, 'senshi': SENSHI_SAMPLES, 'anipm': ANIPM_SAMPLES, 'reanime': REANIME_SAMPLES, 'gotaku': GOTAKU_SAMPLES}
+MOVIE_SAMPLES = tuple({'title': title, 'year': year} for title, year in (
+    ('Casablanca',1942), ('The Godfather',1972), ('The Matrix',1999),
+    ('Parasite',2019), ('Dune',2021), ('The Batman',2022),
+    ('Everything Everywhere All at Once',2022), ('Oppenheimer',2023),
+    ('Dune: Part Two',2024), ('Inside Out 2',2024)))
+HEALTH_SAMPLES = {'torrent': tuple({'title': s['title'], 'year': s['year']} for s in MOVIE_SAMPLES), 'animethemes': tuple(dict(s) for s in SENSHI_SAMPLES), 'animekhor': tuple(dict(sample) for sample in DONGHUA_SAMPLES), 'lucifer': tuple(dict(sample) for sample in DONGHUA_SAMPLES), 'animexin': DONGHUA_SAMPLES, 'animegg': ANIMEGG_SAMPLES, 'anizone': ANIZONE_SAMPLES, 'anidb': ANIDB_SAMPLES, 'animepahe': ANIMEPAHE_SAMPLES, 'anikoto': ANIKOTO_SAMPLES, 'senshi': SENSHI_SAMPLES, 'anipm': ANIPM_SAMPLES, 'reanime': REANIME_SAMPLES, 'gotaku': GOTAKU_SAMPLES}
 
 
 def age_group(year: int, current_year: int) -> str:

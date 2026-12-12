@@ -267,7 +267,7 @@ def bash_completion():
             fi
             ;;
         health)
-            COMPREPLY=( $(compgen -W "reports report latest all anipm reanime anikoto animepahe anidb anizone animegg gotaku animexin lucifer animekhor movies torrent animethemes --seed --verify catalogue extraction http mpv --translation sub dub both --delete --help --debug --plain" -- "$cur") )
+            COMPREPLY=( $(compgen -W "reports report latest all anipm reanime anikoto animepahe anidb anizone animegg gotaku animexin lucifer animekhor torrent animethemes --seed --verify catalogue extraction http mpv --translation sub dub both --delete --help --debug --plain" -- "$cur") )
             ;;
         order)
             COMPREPLY=( $(compgen -W "mal: anilist: --help --debug" -- "$cur") )
@@ -317,7 +317,7 @@ case $words[2] in
     _arguments '*:: :((mal\\: anilist\\: --help --debug))'
     ;;
   health)
-    _arguments '*:: :((reports report latest all anipm reanime anikoto animepahe anidb anizone animegg gotaku animexin lucifer animekhor movies torrent animethemes --seed --verify catalogue extraction http mpv --translation sub dub both --delete --help --debug --plain))'
+    _arguments '*:: :((reports report latest all anipm reanime anikoto animepahe anidb anizone animegg gotaku animexin lucifer animekhor torrent animethemes --seed --verify catalogue extraction http mpv --translation sub dub both --delete --help --debug --plain))'
     ;;
   anilist)
     _arguments '*:: :(({_words(ANILIST_LISTS)} {_words(ANILIST_OPTIONS)}))'
@@ -409,7 +409,7 @@ def fish_completion():
             f"{item}"
         )
     lines.append(
-        f"complete -c {APP_NAME} -n '__fish_seen_subcommand_from health' -a 'reports report latest all anipm reanime anikoto animepahe anidb anizone animegg gotaku animexin lucifer animekhor movies torrent animethemes --seed --verify catalogue extraction http mpv --translation sub dub both --delete'"
+        f"complete -c {APP_NAME} -n '__fish_seen_subcommand_from health' -a 'reports report latest all anipm reanime anikoto animepahe anidb anizone animegg gotaku animexin lucifer animekhor torrent animethemes --seed --verify catalogue extraction http mpv --translation sub dub both --delete'"
     )
     for item in SHELLS:
         lines.append(

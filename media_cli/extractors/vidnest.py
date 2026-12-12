@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 import urllib.parse
 import urllib.request
+
+from ..services.deadline_http import open_preparation as _preparation_urlopen
 from typing import Any
 
 from .base import BaseExtractor
@@ -60,7 +62,7 @@ class VidnestExtractor(BaseExtractor):
 
         req = urllib.request.Request(f"{origin}/dl", data=post_data, headers=post_headers)
         try:
-            with urllib.request.urlopen(req, context=ctx, timeout=8) as r:
+            with _preparation_urlopen(req, context=ctx, timeout=8) as r:
                 html = r.read().decode("utf-8", errors="ignore")
         except Exception:
             return []

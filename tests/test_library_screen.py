@@ -93,7 +93,12 @@ def test_adapter_gates_selection_and_confirms_delete(monkeypatch):
         deleted.append(rows.pop(index))
     def run(render, key):
         nonlocal ready
-        render(80, 30, 0)
+        frame = render(80, 30, 0)
+        assert strip_ansi(frame.lines[3]).strip() == ""
+        assert "Downloaded" in strip_ansi(frame.lines[4])
+        key("DELETE")
+        assert "Downloaded" in strip_ansi(render(80, 30, 0).lines[4])
+        key("n")
         assert key("ENTER") is None
         assert any("Still checking" in line for line in render(80, 30, 0).lines)
         ready = True
@@ -358,3 +363,15 @@ def test_library_smart_filter_metadata_completion_and_selection(monkeypatch):
         delete_fn=lambda i: None, can_delete_fn=lambda i: True, info_fn=None,
         item_key_fn=lambda i: str(i), delete_prompt='Delete?')
     assert selected == [0]
+
+
+def test_library_columns_shorten_then_hide_size_before_watched():
+    entries = [('one', dict(name='One', watched='10/12', downloaded=3, size='911 MB'))]
+    def columns(width):
+        table, cells = library_picker.library_table(entries, width)
+        assert cells[0]['watched'] == '10/12'
+        return [(column.key, column.label) for column in table.columns]
+    assert columns(100) == [('title', 'Title'), ('watched', 'Watched'), ('downloaded', 'Downloaded'), ('size', 'Size')]
+    assert columns(60) == [('title', 'Title'), ('watched', 'Watch'), ('downloaded', 'Dl'), ('size', 'Size')]
+    assert [key for key, _ in columns(50)] == ['title', 'watched', 'downloaded']
+    assert [key for key, _ in columns(35)] == ['title', 'downloaded']

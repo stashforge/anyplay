@@ -273,7 +273,7 @@ def history_refresh_last_checked_at(show):
     ):
         try:
             value = int(float(show.get(key) or 0))
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             value = 0
         if value > 0:
             values.append(value)
@@ -287,10 +287,62 @@ def history_entry_refresh_is_stale(
     cooldown=None,
 ):
     now = int(time.time() if now is None else now)
-    show = (entry or {}).get("show", {})
-    last_checked = history_refresh_last_checked_at(show)
+    return now >= history_entry_refresh_due_at(entry, now=now, cooldown=cooldown)
+
+
+def history_entry_refresh_due_at(entry, *, now=None, cooldown=None):
+    """Derive a restart-safe due time from persisted attempts and known airing.
+
+    An explicit cooldown retains the caller's exact interval. Scheduled future
+    releases need at most a daily schedule check, or a check when release is due.
+    Estimates affect queue order only; they must never suppress a real check.
+    """
+    now = int(time.time() if now is None else now)
+    show = (entry or {}).get("show") or {}
+    checked = history_refresh_last_checked_at(show)
+    if checked <= 0 or checked > now:
+        return 0
     interval = HISTORY_REFRESH_COOLDOWN_SECONDS if cooldown is None else int(cooldown)
-    return last_checked <= 0 or (now - last_checked) >= interval
+    normal = checked + interval
+    release = _history_known_release_at(show)
+    if cooldown is None and release and release > now and not show.get("_provider_catalog_failed_at"):
+        return max(normal, min(release, checked + max(interval, 86400)))
+    return normal
+
+
+def _history_known_release_at(show):
+    import math
+    from .metadata import resolved_media_status
+    if resolved_media_status(show) in {"FINISHED", "CANCELLED"}:
+        return None
+    try:
+        value = float(show.get("_next_airing_at") or 0)
+        return value if math.isfinite(value) and value > 0 else None
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def history_refresh_priority(entry, *, now=None):
+    """Overdue known/estimated dates, unknown schedules, then future releases.
+
+    Oldest actual check breaks ties; sorting a copy never reorders the UI list.
+    """
+    from datetime import datetime
+    from .release_prediction import predict_next_release
+
+    now = int(time.time() if now is None else now)
+    show = (entry or {}).get("show") or {}
+    release = _history_known_release_at(show)
+    if release:
+        rank = 0 if release <= now else 2
+        release_key = release
+    else:
+        today = datetime.fromtimestamp(now).date()
+        estimate = predict_next_release(show, entry.get("translation_type", "sub"), today=today)
+        rank = (0 if estimate.day <= today else 2) if estimate else 1
+        release_key = estimate.day.toordinal() if estimate else 0
+    checked = min(history_refresh_last_checked_at(show), now)
+    return rank, checked, release_key
 
 
 def history_entry_supports_background_refresh(entry):
@@ -490,7 +542,7 @@ def playback_ep_from_history_entry(h, ttype=None, *, episode_ids=None, episode_l
 
 
 def refresh_history_entry_provider_catalog(entry, *, enrich=True):
-    """Serialize provider refreshes across the CLI and scheduled worker."""
+    """Serialize each provider across the CLI and scheduled worker."""
     import os
     if os.name != "posix":
         return _refresh_history_entry_provider_catalog(entry, enrich=enrich)
@@ -499,7 +551,11 @@ def refresh_history_entry_provider_catalog(entry, *, enrich=True):
     from ..state.paths import STATE_DIR
     root = Path(STATE_DIR)
     root.mkdir(parents=True, exist_ok=True)
-    with (root / "history-provider-refresh.lock").open("a") as lock:
+    from hashlib import sha256
+    from .titles import title_provider_key
+    provider = title_provider_key((entry or {}).get("show") or {})
+    lock_key = sha256(provider.encode("utf-8")).hexdigest()[:24]
+    with (root / f"history-provider-refresh-{lock_key}.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:

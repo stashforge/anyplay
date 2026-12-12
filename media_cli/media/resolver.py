@@ -4,6 +4,8 @@ import re
 import shutil
 import urllib.request
 
+from ..services.deadline_http import open_preparation as _preparation_urlopen
+
 from ..core.api import ProviderDependencyError
 from ..core.terminal import sanitize_terminal_text
 from ..extractors import find_extractor
@@ -188,7 +190,7 @@ def _extract_mp4upload(url):
             "Referer": "https://youtu-chan.com/",
         },
     )
-    with urllib.request.urlopen(
+    with _preparation_urlopen(
         request,
         context=SSL_CTX,
         timeout=12,

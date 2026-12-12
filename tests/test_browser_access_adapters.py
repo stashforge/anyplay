@@ -412,3 +412,30 @@ def test_cancellation_during_enrichment_does_not_publish_or_cache(monkeypatch):
     pending[0].target()
     assert results() == []
     assert not search._provider_search_cache
+
+
+def test_background_deadline_reuses_saved_clearance_without_browser(transport, monkeypatch):
+    from media_cli.services.request_deadline import request_budget
+
+    save_clearance(transport.root)
+    monkeypatch.setattr(integration, "normal_response", lambda *a, **k: pytest.fail("cookie-free request"))
+    timeouts = []
+
+    def replay(url, clearance, **kwargs):
+        timeouts.append(kwargs["timeout"])
+        return AccessResponse(url, 200, "saved-http")
+
+    monkeypatch.setattr(integration, "request_with_clearance", replay)
+    with request_budget(2):
+        assert integration.fetch_text("animexin", ["https://site.test"], "https://site.test/") == "saved-http"
+    assert 0 < timeouts[0] <= 2
+    assert transport.calls == []
+
+
+def test_background_deadline_does_not_start_interactive_verification(transport):
+    from media_cli.services.request_deadline import request_budget
+    import urllib.error
+
+    with request_budget(2), pytest.raises(urllib.error.HTTPError):
+        integration.fetch_text("animexin", ["https://site.test"], "https://site.test/")
+    assert transport.calls == []

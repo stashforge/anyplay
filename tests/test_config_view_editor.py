@@ -18,7 +18,7 @@ def test_editor_priority(monkeypatch, tmp_path):
 
 def test_saved_view_masks_credentials(monkeypatch, tmp_path, capsys):
     path = tmp_path / 'config.conf'
-    path.write_text('# Mine\ntheme = lavender\ntmdb_token = SECRET\n# anilist_token = OTHER\n')
+    path.write_text('# Mine\ntheme = lavender\nlegacy_token = SECRET\n# anilist_token = OTHER\n')
     monkeypatch.setattr(paths, 'CONFIG_PATH', str(path))
     config.print_saved_config()
     output = capsys.readouterr().out

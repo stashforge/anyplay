@@ -145,6 +145,29 @@ class HistoryRefreshInbox:
                 for completion in completions:
                     self._ready.put(completion)
 
+    def prepare_incrementally(self, requests, work):
+        """Publish completed titles without waiting for unrelated network work."""
+        requests = tuple(requests)
+        by_reference = {request.reference: request for request in requests}
+
+        def active():
+            with self._lock:
+                return not self._closed
+
+        try:
+            for entry in work([deepcopy(request._entry) for request in requests], active):
+                request = by_reference.pop(HistoryEntryReference.from_entry(entry))
+
+                def completed(rows):
+                    rows[0] = entry
+                    return True
+
+                self.prepare((request,), completed)
+        finally:
+            # Failure/cancellation must not leave tickets pending forever.
+            for request in by_reference.values():
+                self.prepare((request,), lambda rows: False)
+
     def drain(self, accept: Callable[[HistoryRefreshUpdate], object]) -> int:
         """Owner decides how to merge/persist accepted data against current progress."""
         self._require_owner()

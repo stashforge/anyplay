@@ -5,8 +5,9 @@ from ..core.terminal import display_width, sanitize_input_text, sanitize_termina
 from ..state.theme import MINT_SCREEN_THEME
 from .covers import compact_cover, info_cover_size, placeholder_cover, poster_symbol_lines, poster_uses_native_protocol
 from .row_text import render_row_text
-from .screen_chrome import RESET, place_footer, role_prefix, screen_header, shortcut_footer
+from .screen_chrome import RESET, place_footer, role_prefix, screen_header, shortcut_footer, table_heading
 from .styled_text import StyledText, TextRun, render_styled_text
+from .table_layout import DATA_ROW
 
 
 @dataclass
@@ -31,7 +32,7 @@ def list_column_label(title):
 
 
 def list_screen_frame(state, title, *, width, height, info=(), status="", badge="", shortcuts=(),
-                      placeholder="Filter…", cursor_visible=True, completion="", poster=None, reserve_cover=False, summary_context="", status_priority=False, summary_noun="results", empty="No matching results", theme=MINT_SCREEN_THEME, tabs=None, columns_header="", show_empty_info=False):
+                      placeholder="Filter…", cursor_visible=True, completion="", poster=None, reserve_cover=False, summary_context="", status_priority=False, summary_noun="results", empty="No matching results", theme=MINT_SCREEN_THEME, tabs=None, columns_header="", show_empty_info=False, responsive_chrome=False):
     lines = [""] * max(1, height)
     if state.filtering and ':' not in placeholder:
         from .smart_filter import field_completion, filter_hint, filter_placeholder
@@ -63,7 +64,28 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
     summary_line = style("counter") + summary + RESET
     if context or (tabs is not None and tabs.items):
         summary_line += " " * (summary_width - display_width(summary))
-    if tabs is not None and tabs.items:
+    wrapped_tabs = False
+    if responsive_chrome and tabs is not None and tabs.items:
+        from .navigation_tabs import responsive_tab_variants, fit_tab_variants
+        variants = responsive_tab_variants(tabs, {"Completed": "Done"})
+        summary_line = style("counter") + summary + RESET
+        # A fixed count slot is shared across categories and filtering states.
+        summary_width = max(summary_width, display_width(f"{result_total}/{result_total} {summary_noun}"))
+        if context:
+            summary_line += style("muted") + " · " + context + RESET
+            summary_width += display_width(context) + 3
+        choice = fit_tab_variants(variants, limit - summary_width - 12)
+        wrapped_tabs = choice is None
+        if wrapped_tabs:
+            choice = fit_tab_variants(variants, limit) or variants[-1]
+            selected_tabs, separator = choice
+            put(3, render_styled_text(selected_tabs.window_content(limit, separator=separator, full_active=True), width=width, theme=theme))
+        else:
+            selected_tabs, separator = choice
+            labels = selected_tabs.right_content(limit - summary_width - 12, separator=separator, full_active=True)
+            summary_line += " " * max(12, summary_width - display_width(summary) - (display_width(context) + 3 if context else 0) + 12)
+            summary_line += render_styled_text(labels, width=width, theme=theme)
+    elif tabs is not None and tabs.items:
         budget = summary_width + 3 + (display_width(context) + 3 if context else 0)
         available = limit - budget
         if available < 10 and context:
@@ -76,12 +98,12 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
         from .navigation_tabs import tab_windows
         windows = tab_windows(state)
         viewport = windows.setdefault((title, tuple(item.id for item in tabs.items)), {})
-        labels = tabs.window_content(max(1, available), viewport=viewport)
+        labels = tabs.right_content(max(1, available), viewport=viewport)
         if context:
             summary_line += style("muted") + " · " + context + RESET
         if summary_line:
-            summary_line += style("muted") + " · " + RESET
-        summary_line += render_styled_text(labels, width=max(1, available), theme=theme)
+            summary_line += "   "
+        summary_line += render_styled_text(labels, width=max(1, available) + 1, theme=theme)
     elif context:
         summary_line += style("muted") + " · " + RESET
         summary_line += render_styled_text(styled_context, width=max(1, limit-summary_width-3), theme=theme) if styled_context else style("muted") + context + RESET
@@ -90,8 +112,10 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
     from .selection_style import pointer as selection_pointer
     selection_style = configured_style()
     gutter = display_width(selection_pointer(selection_style))
+    rows_start = (DATA_ROW if columns_header else 4) + int(wrapped_tabs)
     if not state.bottom:
-        put(3, ' ' * gutter + (columns_header or style('screen.column') + list_column_label(title) + RESET))
+        header = ' ' * gutter + (columns_header or style('screen.column') + list_column_label(title) + RESET)
+        put(rows_start - 1, table_heading(header, limit, theme) if columns_header else header)
     poster_width, cover_rows = info_cover_size()
     if poster:
         poster = compact_cover(poster) or ("" if poster_uses_native_protocol(poster) else poster)
@@ -103,8 +127,8 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
     # Keep the selected title's cover and information together in one panel.
     poster_height = cover_rows if has_cover_slot else 0
     panel_height = max(info_count, poster_height)
-    info_start = max(4, height - panel_height - 4)
-    region = max(0, info_start - 4)
+    info_start = max(rows_start, height - panel_height - 4)
+    region = max(0, info_start - rows_start)
     capacity = region
     pos = visible.index(state.selected) if state.selected in visible else 0
     start = min(max(0, state.scroll_start), max(0, len(visible) - capacity))
@@ -114,9 +138,9 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
         start = pos - capacity + 1
     state.scroll_start = start
     shown = visible[start:start + capacity]
-    rows_top = info_start - len(shown) if state.bottom else 4
+    rows_top = info_start - len(shown) if state.bottom else rows_start
     if columns_header and state.bottom:
-        put(rows_top - 1, ' ' * gutter + columns_header)
+        put(rows_top - 1, table_heading(' ' * gutter + columns_header, limit, theme))
     poster_row = info_start + 1
     native = ""
     if poster_height:
@@ -202,7 +226,7 @@ def list_screen_frame(state, title, *, width, height, info=(), status="", badge=
             block = "\033[7m" + under + "\033[27m" if cursor_visible else under
             query = (style("muted") if not state.query else "") + before
             query += (style("muted") if completion and cursor == len(text) else "") + block + after + RESET
-        lines = place_footer(lines, height, shortcut_footer(width, shortcuts, query=query, message=status, message_priority=status_priority, theme=theme))
+        lines = place_footer(lines, height, shortcut_footer(width, shortcuts, query=query, message=status, message_priority=status_priority, theme=theme, responsive=responsive_chrome))
     return ScreenFrame(lines, native, poster_row + 1, 0, poster_width, poster_height)
 
 

@@ -99,16 +99,42 @@ _search_history_cache = None  # search history
 _incognito_cache_dir = None
 _incognito_history_allowed = False
 _history_lock = RLock()
+_history_write_active = False
 _progress_cache = OrderedDict()
 _progress_cache_lock = Lock()
 _progress_snapshot = None
 
 
-def _history_transaction(function):
+def _history_transaction(function=None, *, write=True):
+    if function is None:
+        return lambda target: _history_transaction(target, write=write)
     @wraps(function)
     def transact(*args, **kwargs):
+        global _history_cache, _history_write_active
         with _history_lock:
-            return function(*args, **kwargs)
+            # Reads use immutable cached snapshots; writers reread under a stable
+            # sidecar lock. Nested calls reuse the transaction, not another fd.
+            if not write or _history_write_active or is_incognito():
+                return function(*args, **kwargs)
+            if os.name != "posix":
+                _history_write_active = True
+                _history_cache = None
+                try:
+                    return function(*args, **kwargs)
+                finally:
+                    _history_write_active = False
+            import fcntl
+            lock_path = os.fspath(paths.HISTORY_PATH) + ".lock"
+            os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+            with open(lock_path, "a", encoding="utf-8") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                _history_write_active = True
+                _history_cache = None
+                try:
+                    return function(*args, **kwargs)
+                finally:
+                    _history_write_active = False
+                    fcntl.flock(lock, fcntl.LOCK_UN)
     return transact
 
 
@@ -186,7 +212,8 @@ def cover_read_cache_dirs():
 
 def _atomic_write_json(path, data, indent=None):
     return atomic_write_json(
-        path, data, indent=indent, disabled=is_incognito()
+        path, data, indent=indent, disabled=is_incognito(),
+        sync_directory=os.name == "posix" and os.fspath(path) == os.fspath(paths.HISTORY_PATH),
     )
 
 
@@ -600,7 +627,7 @@ def sanitize_history_list(history):
     return clean_history
 
 
-@_history_transaction
+@_history_transaction(write=False)
 def load_history(*, refresh=False):
     """Return a detached snapshot; refresh disk state at navigation boundaries."""
     global _history_cache

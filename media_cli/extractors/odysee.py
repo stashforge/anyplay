@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import re
 import urllib.request
+
+from ..services.deadline_http import open_preparation as _preparation_urlopen
 from urllib.parse import parse_qs, unquote, urlsplit, urlunsplit
 
 from .base import BaseExtractor
@@ -36,7 +38,7 @@ class OdyseeExtractor(BaseExtractor):
             headers={'Content-Type': 'application/json-rpc', 'User-Agent': UA, 'Referer': _REFERER},
         )
         try:
-            with urllib.request.urlopen(request, context=SSL_CTX, timeout=8) as response:
+            with _preparation_urlopen(request, context=SSL_CTX, timeout=8) as response:
                 data = response.read(_MAX_METADATA + 1)
             if len(data) > _MAX_METADATA:
                 raise ValueError
@@ -51,7 +53,7 @@ class OdyseeExtractor(BaseExtractor):
     def _read_stream(self, url, *, method='GET', headers):
         request = urllib.request.Request(validate_stream_url(url), headers=headers, method=method)
         try:
-            with urllib.request.urlopen(request, context=SSL_CTX, timeout=8) as response:
+            with _preparation_urlopen(request, context=SSL_CTX, timeout=8) as response:
                 final = validate_stream_url(response.url)
                 content_type = response.headers.get('Content-Type', '').split(';')[0].lower()
                 data = response.read(1024) if method != 'HEAD' else b''

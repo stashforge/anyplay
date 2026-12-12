@@ -423,6 +423,9 @@ def tui_pick(
     last_poster_key = None
     last_clock_minute = int(time.time() // 60)
     last_hint_poll_time = 0.0
+    last_download_poll = 0.0
+    from .screen_chrome import download_indicator
+    last_download_indicator = download_indicator()
     last_rendered_hint_val = None
     last_paint_at = time.monotonic()
     pending_delete_index = confirmation_index
@@ -1173,6 +1176,13 @@ def tui_pick(
             if cur_phase != last_cursor_phase:
                 last_cursor_phase = cur_phase
                 _needs_redraw = True
+
+            if now - last_download_poll >= 0.5:
+                last_download_poll = now
+                indicator = download_indicator()
+                if indicator != last_download_indicator:
+                    last_download_indicator = indicator
+                    _needs_redraw = True
 
             if tick_fn is not None and tick_fn() and now - last_poster_tick >= 0.1:
                 last_poster_tick = now

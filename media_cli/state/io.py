@@ -5,7 +5,7 @@ import os
 import tempfile
 
 
-def atomic_write_json(path, data, indent=None, disabled=False):
+def atomic_write_json(path, data, indent=None, disabled=False, *, sync_directory=False):
     if disabled:
         return False
     directory = os.path.dirname(path)
@@ -23,6 +23,12 @@ def atomic_write_json(path, data, indent=None, disabled=False):
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(temp_path, path)
+        if sync_directory:
+            directory_fd = os.open(directory, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
         return True
     except Exception:
         try:

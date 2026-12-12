@@ -1,11 +1,43 @@
 """Downloads adapter: existing catalogue/actions with the shared list screen."""
+from copy import copy
 from types import SimpleNamespace
+from .table import Column, Table
+from .table_layout import COLUMN_GAP, content_width
 from .smart_filter import compile_filter, filter_hint, field_completion, accept_field_completion, filter_placeholder, filter_value_options
 from .input_result import KeyResult
 from .list_selection import ListSelection
 from .list_screen import list_screen_frame
 from .screen_chrome import RESET, role_prefix, run_framed_screen
 from ..state.theme import MINT_SCREEN_THEME
+
+
+def library_table(entries, width):
+    """Use loaded snapshots only; shorten labels before dropping optional fields."""
+    from ..core.terminal import display_width
+    cells = [dict(title=meta.get("name", ""), watched=meta.get("watched", "—"),
+                  downloaded=meta.get("downloaded", "—"), size=meta.get("size", "—"))
+             for _key, meta in entries]
+    budget = content_width(width)
+    title_min = min(28, max(1, budget - 4))
+    keys = ["watched", "downloaded", "size"]
+    labels = {"watched": "Watched", "downloaded": "Downloaded", "size": "Size"}
+    def widths():
+        return {key: max(len(labels[key]), max((display_width(str(row[key])) for row in cells), default=1))
+                for key in keys}
+    def fits():
+        return title_min + sum(widths().values()) + COLUMN_GAP * len(keys) <= budget
+    if not fits():
+        labels.update(watched="Watch", downloaded="Dl")
+    for key in ("size", "watched"):
+        if not fits():
+            keys.remove(key)
+    sizes = widths()
+    if not fits():
+        title_min = max(1, budget - sizes["downloaded"] - COLUMN_GAP)
+    columns = [Column("title", "Title", title_min, optional=False)]
+    columns += [Column(key, labels[key], sizes[key], role="library.value" if key == "watched" else "table.secondary",
+                       align="right", optional=key != "downloaded") for key in keys]
+    return Table(columns, cells, budget, stretch="title"), cells
 
 
 def run_library_picker(flags, ui, options, *, presentation, live_fn, header_fn, top_header_fn,
@@ -76,12 +108,20 @@ def run_library_picker(flags, ui, options, *, presentation, live_fn, header_fn, 
         elif status_override:
             status = role_prefix(theme, "info") + status_override + RESET
         poster = top_header_fn(index) if flags.show_image and index >= 0 else None
-        return list_screen_frame(state, "Downloads", width=width, height=height, info=details,
+        table, cells = library_table(state.entries, width)
+        presentation_state = copy(state)
+        presentation_state.entries = [(key, dict(meta, hint="", inline_hint=False,
+            render_name=lambda _focus, _space, i=i: table.render(cells[i], theme=theme, query=state.query)))
+            for i, (key, meta) in enumerate(state.entries)]
+        frame = list_screen_frame(presentation_state, "Downloads", width=width, height=height, info=details,
+                                 columns_header=table.render({}, theme=theme, header=True),
                                  status=status, status_priority=confirming or bool(status_override), badge="Local library", poster=poster, reserve_cover=bool(flags.show_image), summary_context=presentation.get("context", ""),
                                  cursor_visible=_elapsed < .7 or int((_elapsed - .7) * 2) % 2 == 0,
                                  completion=field_completion(state.query, schema, value_options) if state.cursor == len(state.query) else '',
                                  placeholder=filter_placeholder(schema) if schema else "Filter downloaded titles…", empty="No matching downloaded titles" if state.filtering else ("No downloaded titles" if ready else "Checking downloaded files…"),
                                  shortcuts=(("enter", "open"), ("↑↓", "move"), ("/", "filter"), ("del", "delete"), ("?", "help"), ("esc", "back")))
+        state.scroll_start = presentation_state.scroll_start
+        return frame
 
     def key(key):
         state.selection_intent.observe(key, editing=state.filtering)

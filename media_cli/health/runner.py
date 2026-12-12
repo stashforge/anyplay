@@ -25,8 +25,7 @@ def check_provider(provider_id, *, seed=None, verify=None, translation='sub', pr
     http = level in ('http', 'mpv')
     playback = level == 'mpv'
     name = profile['name']
-    scope_note = {'movies': 'Movie titles sampled; TV season and episode paths are not checked.',
-                  'torrent': 'Search only; torrent files, peers and transfer are not checked.',
+    scope_note = {'torrent': 'Search only; torrent files, peers and transfer are not checked.',
                   'animethemes': 'Search only; song/video playback is not checked.'}.get(provider_id, '')
     search_only = profile.get('search_only', False)
     if announce:

@@ -283,9 +283,9 @@ def test_live_refresh_routes_through_controller_without_resetting_filter(monkeyp
     done, refreshed = Event(), []
 
     class ObservedInbox(HistoryRefreshInbox):
-        def prepare(self, *args):
+        def prepare_incrementally(self, *args):
             try:
-                return super().prepare(*args)
+                return super().prepare_incrementally(*args)
             finally:
                 done.set()
 
@@ -309,7 +309,7 @@ def test_live_refresh_routes_through_controller_without_resetting_filter(monkeyp
         hook = hooks["alt_reverse_fn"] if visible else hooks["reverse_fn"]
         hook(1)
         status = search.history_refresh_status["BATCH" if visible else "SINGLE"]
-        assert status == ("Refreshing 2 titles..." if visible else "Refreshing this title...")
+        assert status.startswith("Refreshing 0/2 titles") if visible else status == "Refreshing this title..."
         assert done.wait(2)
         hooks["tick_fn"]()
         assert hooks["item_key_fn"](state.selected_index) == selected
@@ -492,7 +492,7 @@ finish(dict(state=first_result, events=events, actions=actions, deleted=deleted,
             terminal.until(b"REOPEN_BEGIN")
             terminal.send_after(b"Watch History", b"\x03")
         if event.startswith("refresh_"):
-            message = b"Refreshing this title..." if event == "refresh_title" else b"Refreshing 2 titles..."
+            message = b"Refreshing this title..." if event == "refresh_title" else b"Refreshing "
             terminal.send_after(message, b"\x03")
         if event.startswith("delete"):
             terminal.send_after(b"Delete this history entry? y/N", b"n" if event == "delete_cancel" else b"y")
